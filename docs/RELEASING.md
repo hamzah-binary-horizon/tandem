@@ -1,12 +1,6 @@
 # Releasing
 
-Releases are built by GitHub Actions from a version tag. Each one gets:
-
-| File | For |
-|---|---|
-| `Tandem-<version>-setup.exe` | Most people. Per-user installer, no admin. Adds Start menu entries and an uninstaller |
-| `Tandem-<version>-portable.zip` | Running without installing: `tandem-tray.exe`, `tandem.exe`, `tandem-open.exe` |
-| `SHA256SUMS.txt` | Checking downloads |
+Releases are built by GitHub Actions from a version tag. Each one has a single download, `Tandem-<version>-setup.exe`: a per-user installer, no admin, with a Start menu entry and an uninstaller. Its notes are a few lines on installing, plus a link to the changelog. GitHub shows the download's SHA-256 checksum on the release page.
 
 ## Cutting a release
 
@@ -18,17 +12,16 @@ Releases are built by GitHub Actions from a version tag. Each one gets:
    git tag vx.y.z
    git push origin main vx.y.z
    ```
-4. The **Release** workflow tests, builds and creates a **draft** GitHub release. The notes come from that CHANGELOG section. Check the files, then **Publish**.
+4. The **Release** workflow tests, builds the installer, tries it on a fresh machine, and creates a **draft** GitHub release. Check it, then **Edit → Publish release**.
 
-To build the same files locally, run `.\scripts\build-installer.ps1`. The output goes to `.\dist`.
+To build the installer locally, run `.\scripts\build-installer.ps1`. The output goes to `.\dist`.
 
 Versions follow SemVer. The workflow refuses to run if the tag doesn't match the version in `Cargo.toml`.
 
 ## Plan
 
 - **Now:** unsigned installer.
-  - Windows SmartScreen warns on first run; the README explains "More info → Run anyway".
-  - SHA256 sums let people check downloads.
+  - Windows SmartScreen warns on first run; the README and the release notes explain "More info → Run anyway".
 - **Next: code signing**, which removes the SmartScreen warning. Options, cheapest first:
   - [SignPath Foundation](https://signpath.org): free for open-source projects; they sign in their pipeline.
   - [Azure Trusted Signing](https://learn.microsoft.com/azure/trusted-signing/): a few dollars a month, for an individual or a company.
@@ -43,4 +36,4 @@ Versions follow SemVer. The workflow refuses to run if the tag doesn't match the
 - **Install location:** the installer installs per user into `%LOCALAPPDATA%\Tandem`, beside the `profiles` folder.
 - **Uninstalling** removes only the files it installed. Accounts in `profiles` are kept on purpose: they hold sign-ins.
   - Its "Delete app data" option removes only the WebView cache (`%LOCALAPPDATA%\local.tandem.tray`).
-- **Moving an install:** on start, the app points existing account shortcuts at its own copy of `tandem-open.exe`, so moving from a portable copy to the installer (or back) keeps shortcuts working.
+- **Moving an install:** on start, the app points existing account shortcuts at its own copy of `tandem-open.exe`, so running a copy built from source (or reinstalling elsewhere) keeps shortcuts working.
