@@ -37,3 +37,25 @@ jobs:
 
       - name: UI tests
         run: node tests/ui/smoke.mjs
+
+  installer:
+    name: Installer on a fresh machine
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1
+
+      - name: Install, start, uninstall
+        shell: pwsh
+        run: ./scripts/test-installer.ps1

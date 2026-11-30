@@ -1,0 +1,7 @@
+# Build the C runtime into every program, so Tandem runs on a fresh Windows without the
+# Visual C++ Redistributable (tests/installer checks this).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

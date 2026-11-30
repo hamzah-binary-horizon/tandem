@@ -64,16 +64,18 @@ seed("Personal", personal("sam.lee@mail.example"));
 
 // ------------------------------------------------------------------ DevTools plumbing
 async function page(name) {
-  for (let i = 0; i < 60; i++) {
+  let seen = "nothing yet";
+  for (let i = 0; i < 120; i++) {
     if (appExit !== null) throw new Error(`Tandem quit (exit ${appExit}) before the ${name} page appeared`);
     try {
       const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
       const t = targets.find((x) => x.type === "page" && x.url.includes(name));
       if (t) return connect(t.webSocketDebuggerUrl);
-    } catch { /* not up yet */ }
+      seen = `pages: ${targets.map((x) => `${x.type} ${x.url}`).join(", ") || "none"}`;
+    } catch (e) { seen = `DevTools port ${port}: ${e.cause?.code || e.message}`; }
     await sleep(500);
   }
-  throw new Error(`the ${name} page never appeared`);
+  throw new Error(`the ${name} page never appeared (last seen: ${seen})`);
 }
 
 async function connect(url) {

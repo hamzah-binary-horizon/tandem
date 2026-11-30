@@ -39,6 +39,10 @@ jobs:
         shell: pwsh
         run: ./scripts/build-installer.ps1
 
+      - name: Install, start, uninstall
+        shell: pwsh
+        run: ./scripts/test-installer.ps1
+
       - uses: actions/upload-artifact@v4
         with:
           name: tandem-${{ github.ref_name }}
