@@ -82,7 +82,7 @@ $port = 9345
 $env:TANDEM_HOME = Join-Path $tmp 'home'
 $env:TANDEM_TEST_INSTANCE = '1'
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $tmp 'webview'
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port"
+$env:TANDEM_DEVTOOLS_PORT = "$port"
 $tray = Start-Process (Join-Path $dir 'tandem-tray.exe') -PassThru
 $page = $null
 foreach ($i in 1..60) {
@@ -93,7 +93,7 @@ foreach ($i in 1..60) {
 }
 Check 'the installed app starts and shows its settings window' ([bool]$page) $(if ($tray.HasExited) { "(it quit, exit $($tray.ExitCode))" } else { '(no page after 30 s)' })
 if (-not $tray.HasExited) { Stop-Process -Id $tray.Id -Force }
-'TANDEM_HOME', 'TANDEM_TEST_INSTANCE', 'WEBVIEW2_USER_DATA_FOLDER', 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS' |
+'TANDEM_HOME', 'TANDEM_TEST_INSTANCE', 'WEBVIEW2_USER_DATA_FOLDER', 'TANDEM_DEVTOOLS_PORT' |
     ForEach-Object { Remove-Item "env:$_" -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 1
 

@@ -46,7 +46,7 @@ const env = {
   TANDEM_TEST_INSTANCE: "1",
   FAKE_CLAUDE_MS: "300",
   WEBVIEW2_USER_DATA_FOLDER: join(tmp, "webview"),
-  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+  TANDEM_DEVTOOLS_PORT: String(port),
 };
 
 /** An already signed-in account, registered the way `tandem adopt` does it. */

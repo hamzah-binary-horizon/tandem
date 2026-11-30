@@ -50,6 +50,7 @@ Test hooks are environment variables:
 | `TANDEM_CLAUDE_ALIAS` | The program started in place of Claude |
 | `TANDEM_MAIN_CLAUDE_JSON` | Who the default window is signed in as |
 | `TANDEM_TEST_INSTANCE` | Allows a second copy of the app |
+| `TANDEM_DEVTOOLS_PORT` | Opens WebView2's DevTools port, so a test can drive the pages |
 
 ## Ground rules
 

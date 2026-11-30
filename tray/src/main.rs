@@ -628,8 +628,12 @@ fn make_flyout(app: &AppHandle) -> tauri::Result<()> {
         .focused(false)
         .transparent(true)
         .shadow(true)
-        .effects(EffectsBuilder::new().effect(Effect::Acrylic).build())
-        .build()?;
+        .effects(EffectsBuilder::new().effect(Effect::Acrylic).build());
+    let w = match test_browser_args() {
+        Some(a) => w.additional_browser_args(&a),
+        None => w,
+    }
+    .build()?;
     let a = app.clone();
     w.on_window_event(move |e| {
         if let WindowEvent::Focused(false) = e
@@ -641,6 +645,17 @@ fn make_flyout(app: &AppHandle) -> tauri::Result<()> {
         }
     });
     Ok(())
+}
+
+/// For tests: `TANDEM_DEVTOOLS_PORT` opens WebView2's DevTools port, so a test can drive the pages.
+/// (WebView2's own `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` isn't honoured everywhere, e.g. on CI.)
+/// Every window gets the same arguments, as WebView2 requires for one data folder. They start
+/// from wry's defaults, which setting arguments would otherwise drop.
+fn test_browser_args() -> Option<String> {
+    let port: u16 = std::env::var("TANDEM_DEVTOOLS_PORT").ok()?.parse().ok()?;
+    Some(format!(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --remote-debugging-port={port}"
+    ))
 }
 
 // ------------------------------------------------------------------ the settings window
@@ -667,8 +682,12 @@ fn show_settings(app: &AppHandle, page: &str) {
         .min_inner_size(680.0, 480.0)
         .background_color(tauri::window::Color(s[0], s[1], s[2], 255))
         .initialization_script(&init)
-        .center()
-        .build();
+        .center();
+    let built = match test_browser_args() {
+        Some(a) => built.additional_browser_args(&a),
+        None => built,
+    }
+    .build();
     if let Ok(w) = built {
         paint_title_bar(&w);
         let w2 = w.clone();
