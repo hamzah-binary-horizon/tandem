@@ -487,6 +487,7 @@ struct AppInfo {
     version: &'static str,
     claude: Option<String>,
     autostart: bool,
+    stay_in_tray: bool,
     checks: Vec<CheckView>,
 }
 
@@ -503,10 +504,31 @@ async fn app_info(app: AppHandle) -> Res<AppInfo> {
             version: env!("CARGO_PKG_VERSION"),
             claude,
             autostart,
+            stay_in_tray: accounts::stays_in_tray(),
             checks,
         })
     })
     .await
+}
+
+/// Keep Tandem in the tray when its window closes, or not. Without the tray there is nothing
+/// to start with Windows, so that goes off too. Returns the new setting.
+#[tauri::command]
+fn set_stay_in_tray(app: AppHandle, on: bool) -> Res<bool> {
+    accounts::set_stays_in_tray(on).map_err(|e| format!("{e:#}"))?;
+    if on {
+        if app.tray_by_id(TRAY_ID).is_none() {
+            make_tray(&app).map_err(|e| e.to_string())?;
+        }
+    } else {
+        let _ = app.remove_tray_by_id(TRAY_ID);
+        hide_flyout_now(&app);
+        // (A test copy leaves the real start-with-Windows entry alone.)
+        if std::env::var_os("TANDEM_TEST_INSTANCE").is_none() {
+            let _ = app.autolaunch().disable();
+        }
+    }
+    Ok(on)
 }
 
 #[tauri::command]
@@ -650,10 +672,13 @@ fn show_settings(app: &AppHandle, page: &str) {
     if let Ok(w) = built {
         paint_title_bar(&w);
         let w2 = w.clone();
-        w.on_window_event(move |e| {
-            if let WindowEvent::ThemeChanged(_) = e {
-                paint_title_bar(&w2);
+        w.on_window_event(move |e| match e {
+            WindowEvent::ThemeChanged(_) => paint_title_bar(&w2),
+            // Not staying in the tray: closing the window is quitting Tandem.
+            WindowEvent::CloseRequested { .. } if !accounts::stays_in_tray() => {
+                quit(w2.app_handle().clone());
             }
+            _ => {}
         });
     }
 }
@@ -816,6 +841,7 @@ fn main() {
             next_color,
             app_info,
             set_autostart,
+            set_stay_in_tray,
             open_settings,
             fit_flyout,
             hide_flyout,
@@ -824,7 +850,10 @@ fn main() {
         .setup(|app| {
             let handle = app.handle();
             make_flyout(handle)?;
-            make_tray(handle)?;
+            let in_tray = accounts::stays_in_tray();
+            if in_tray {
+                make_tray(handle)?;
+            }
             // Housekeeping off the UI thread: point shortcuts at this copy of Tandem (after an
             // update or reinstall), and give closed accounts' folders their proper names.
             let h = handle.clone();
@@ -849,7 +878,9 @@ fn main() {
             let args: Vec<String> = std::env::args().collect();
             if args.iter().any(|a| a == "--flyout") {
                 toggle_flyout(handle);
-            } else if !args.iter().any(|a| a == "--background") {
+            } else if !args.iter().any(|a| a == "--background") || !in_tray {
+                // (Started with Windows but no tray to wait in: show the window rather than
+                // run invisibly. Turning the tray off also turns starting with Windows off.)
                 show_settings(handle, &page_arg(&args));
             }
             Ok(())

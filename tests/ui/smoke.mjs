@@ -222,6 +222,18 @@ try {
     assert(rows[3].endsWith("4"), "rows are numbered for the 1–9 keys");
   });
 
+  await check("Tandem can stop staying in the tray (and then can't start with Windows)", async () => {
+    await s.js(`go("general");`);
+    await s.until(`return document.getElementById("stay-in-tray").checked`, "the tray switch, on");
+    await s.js(`document.getElementById("stay-in-tray").click();`);
+    await s.until(`return document.getElementById("autostart").disabled && !document.getElementById("autostart").checked`, "start with Windows greyed out");
+    assert(readFileSync(join(home, "tandem.toml"), "utf8").includes("stay_in_tray = false"), "tandem.toml wasn't updated");
+    await s.js(`document.getElementById("stay-in-tray").click();`);
+    await s.until(`return !document.getElementById("autostart").disabled`, "start with Windows available again");
+    assert(!readFileSync(join(home, "tandem.toml"), "utf8").includes("stay_in_tray"), "back to the default");
+    await s.js(`go("accounts");`);
+  });
+
   await check("About shows the health checks", async () => {
     await s.js(`go("about");`);
     await s.until(`return document.querySelectorAll("#checks .item").length >= 3`, "health checks");

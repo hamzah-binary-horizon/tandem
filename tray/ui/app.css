@@ -190,3 +190,7 @@ p { margin: 0; }
 .snackbar.show { opacity: 1; transform: translate(-50%, 0); }
 .snackbar.bad { background: var(--error-container); color: var(--on-surface); }
 @media (prefers-color-scheme: dark) { .snackbar.bad { color: #ffdad6; } }
+
+/* A setting that doesn't apply right now (e.g. Start with Windows without the tray). */
+.item.disabled { opacity: .38; pointer-events: none; }
+

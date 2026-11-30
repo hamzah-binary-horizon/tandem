@@ -381,11 +381,32 @@ async function loadInfo(showChecking) {
   if (!info) return;
   document.getElementById("versions").textContent = `Version ${info.version}` + (info.claude ? ` · works with Claude ${info.claude}` : "");
   document.getElementById("autostart").checked = info.autostart;
+  showTraySetting(info.stay_in_tray);
   checks.replaceChildren(...info.checks.map((c) =>
     el("div", { class: "item check-i" },
       el("span", { class: "lead i " + (c.ok ? "ok" : "no"), "aria-label": c.ok ? "OK" : "Problem" }, c.ok ? ICON.check : ICON.error),
       el("span", { class: "text body-medium" }, c.text))));
 }
+
+/** The tray switch, and what follows from it: no tray, nothing to start with Windows. */
+function showTraySetting(on) {
+  document.getElementById("stay-in-tray").checked = on;
+  document.getElementById("stay-in-tray-help").textContent = on
+    ? "Closing this window leaves Tandem by the clock, one click away"
+    : "Closing this window quits Tandem. Your pinned accounts and shortcuts still work";
+  const auto = document.getElementById("autostart");
+  auto.disabled = !on;
+  if (!on) auto.checked = false;
+  auto.closest(".item").classList.toggle("disabled", !on);
+}
+
+document.getElementById("stay-in-tray").addEventListener("change", async (e) => {
+  const want = e.target.checked;
+  const on = await attempt(() => invoke("set_stay_in_tray", { on: want }));
+  if (on === undefined) { e.target.checked = !want; return; }
+  showTraySetting(on);
+  toast(on ? "Tandem stays in the tray when you close it." : "Closing Tandem now quits it.");
+});
 
 document.getElementById("autostart").addEventListener("change", async (e) => {
   const want = e.target.checked;

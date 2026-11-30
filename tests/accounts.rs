@@ -124,6 +124,17 @@ fn account_life_cycle() {
     );
     assert!(accounts::move_into_tandem("main").is_err(), "nor moved");
 
+    // --- staying in the tray: on unless turned off, and back
+    assert!(accounts::stays_in_tray());
+    accounts::set_stays_in_tray(false).unwrap();
+    assert!(!accounts::stays_in_tray());
+    accounts::set_stays_in_tray(true).unwrap();
+    assert_eq!(
+        accounts::load().unwrap().0.stay_in_tray,
+        None,
+        "the default isn't written down"
+    );
+
     // --- nothing here is pinned, and no Claude window is open for these accounts
     assert_eq!(accounts::pinned_shortcut(&named), None);
     assert!(!accounts::tag_when_open(&named, std::time::Duration::from_millis(300)));

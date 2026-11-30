@@ -51,6 +51,9 @@ pub struct Config {
     /// The default Claude's colour in Tandem. Unset: Claude's own coral.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub main_color: Option<String>,
+    /// Keep running in the tray when its window is closed. Unset: yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stay_in_tray: Option<bool>,
     #[serde(default, rename = "profile")]
     pub profiles: Vec<Profile>,
 }
@@ -61,6 +64,7 @@ impl Default for Config {
             version: 1,
             main_name: None,
             main_color: None,
+            stay_in_tray: None,
             profiles: Vec::new(),
         }
     }

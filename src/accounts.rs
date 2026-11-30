@@ -511,6 +511,17 @@ pub fn set_color(install: &Install, id: &str, color: &str) -> Result<Profile> {
     Ok(p)
 }
 
+/// Does Tandem keep running in the tray when its window closes? (Yes unless turned off.)
+pub fn stays_in_tray() -> bool {
+    load().ok().and_then(|(c, _)| c.stay_in_tray).unwrap_or(true)
+}
+
+pub fn set_stays_in_tray(on: bool) -> Result<()> {
+    let (mut cfg, file) = load()?;
+    cfg.stay_in_tray = (!on).then_some(false);
+    cfg.save(&file)
+}
+
 /// The default Claude's colour when you haven't picked one: Claude's own (its logo, no dot).
 pub const CLAUDE_COLOR: &str = "claude";
 
