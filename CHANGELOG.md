@@ -4,6 +4,15 @@ All notable changes to Tandem. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Added
+- **Its own taskbar button for each account,** so accounts no longer share Claude's.
+- **Pin to taskbar** from an account's ⋯ menu. Windows asks to confirm, and the pin lights up when that account is open.
+- **The default Claude can be named, coloured, given shortcuts and pinned,** like any account. Claude itself is left as it is.
+- **Avatars show initials,** the way Claude shows yours.
+
+### Fixed
+- An account whose Claude is running only in the tray now shows "In the tray", not "Open".
+
 ## [0.1.0] - 2026-11-29
 
 First release.

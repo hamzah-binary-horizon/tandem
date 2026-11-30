@@ -46,7 +46,7 @@ Test hooks are environment variables:
 
 | Variable | Effect |
 |---|---|
-| `TANDEM_HOME` | Where Tandem keeps settings and accounts |
+| `TANDEM_HOME` | Where Tandem keeps settings and accounts. Its Desktop, Start and taskbar shortcuts then go inside it too (`shell\`), so tests never touch yours |
 | `TANDEM_CLAUDE_ALIAS` | The program started in place of Claude |
 | `TANDEM_MAIN_CLAUDE_JSON` | Who the default window is signed in as |
 | `TANDEM_TEST_INSTANCE` | Allows a second copy of the app |

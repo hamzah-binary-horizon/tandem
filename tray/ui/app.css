@@ -143,7 +143,9 @@ p { margin: 0; }
   font: 500 16px/1 var(--font); color: #1f1b16;
 }
 .avatar.sm { width: 32px; height: 32px; font-size: 14px; }
-.avatar.is-main { color: #fff; }
+.avatar.two { font-size: 14px; letter-spacing: .02em; }
+.avatar.sm.two { font-size: 12px; }
+.avatar.on-claude { color: #fff; }
 .status { display: inline-flex; align-items: center; gap: 6px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--outline); flex: none; }
 .dot.on { background: var(--success); }

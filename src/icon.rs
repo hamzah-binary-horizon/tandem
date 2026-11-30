@@ -8,14 +8,17 @@ use std::path::Path;
 
 const SIZES: [u32; 6] = [256, 64, 48, 32, 24, 16];
 
-pub fn make(logo_png: &Path, rgb: [u8; 3], out: &Path) -> Result<()> {
+/// Claude's logo with the account's dot; with no colour, Claude's logo as it is.
+pub fn make(logo_png: &Path, rgb: Option<[u8; 3]>, out: &Path) -> Result<()> {
     let logo = image::open(logo_png)
         .with_context(|| format!("reading {}", logo_png.display()))?
         .to_rgba8();
     let mut entries = Vec::new();
     for s in SIZES {
         let mut img = image::imageops::resize(&logo, s, s, FilterType::Lanczos3);
-        draw_dot(&mut img, rgb);
+        if let Some(rgb) = rgb {
+            draw_dot(&mut img, rgb);
+        }
         let mut png = Vec::new();
         img.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)?;
         entries.push((s, png));
@@ -91,7 +94,7 @@ mod tests {
             .save(&logo)
             .unwrap();
         let ico = dir.join("t.ico");
-        make(&logo, [245, 158, 11], &ico).unwrap();
+        make(&logo, Some([245, 158, 11]), &ico).unwrap();
         let b = std::fs::read(&ico).unwrap();
         assert_eq!(&b[..6], &[0, 0, 1, 0, SIZES.len() as u8, 0]);
         // The first image is a PNG with the dot's colour in the bottom-right area.

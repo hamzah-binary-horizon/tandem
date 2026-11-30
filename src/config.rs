@@ -45,6 +45,12 @@ pub struct Profile {
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct Config {
     pub version: u32,
+    /// The default Claude's name in Tandem (its lists, shortcuts and pin). Unset: "Default".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_name: Option<String>,
+    /// The default Claude's colour in Tandem. Unset: Claude's own coral.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_color: Option<String>,
     #[serde(default, rename = "profile")]
     pub profiles: Vec<Profile>,
 }
@@ -53,6 +59,8 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             version: 1,
+            main_name: None,
+            main_color: None,
             profiles: Vec::new(),
         }
     }
@@ -136,6 +144,13 @@ pub fn check_new_name(cfg: &Config, name: &str) -> Result<String> {
     if cfg.find(&id).is_some() || cfg.find(name).is_some() {
         bail!("there is already an account called {name}");
     }
+    if cfg
+        .main_name
+        .as_deref()
+        .is_some_and(|m| m.eq_ignore_ascii_case(name.trim()))
+    {
+        bail!("your default Claude is called {name}; pick another name");
+    }
     Ok(id)
 }
 
@@ -167,10 +182,14 @@ mod tests {
     fn round_trips_through_toml() {
         let dir = std::env::temp_dir().join(format!("tandem-test-{}", std::process::id()));
         let file = dir.join("tandem.toml");
-        let c = Config {
-            version: 1,
+        let mut c = Config {
             profiles: vec![sample()],
+            ..Config::default()
         };
+        c.save(&file).unwrap();
+        assert_eq!(Config::load(&file).unwrap(), c);
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("main_color"));
+        c.main_color = Some("teal".into());
         c.save(&file).unwrap();
         assert_eq!(Config::load(&file).unwrap(), c);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -185,8 +204,8 @@ mod tests {
     #[test]
     fn finds_by_id_or_name_and_picks_free_colours() {
         let c = Config {
-            version: 1,
             profiles: vec![sample()],
+            ..Config::default()
         };
         assert!(c.find("WORK").is_some());
         assert!(c.find("work").is_some());

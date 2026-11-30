@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use tandem::config::{self, Profile};
 use tandem::identity::{self, Identity};
 use tandem::signin::{self, Outcome, Progress, SignIn};
-use tandem::{accounts, claude, launch, paths};
+use tandem::{accounts, claude, launch, paths, taskbar};
 use tauri::menu::{Menu, MenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::{Effect, EffectsBuilder};
@@ -59,7 +59,10 @@ struct AccountView {
     color: String,
     hex: String,
     main: bool,
+    /// Its window is on screen.
     open: bool,
+    /// Its Claude is running, perhaps only in the tray.
+    running: bool,
     /// "in", "out" or "unknown"
     signin: &'static str,
     since: Option<String>,
@@ -68,6 +71,10 @@ struct AccountView {
     plan: Option<String>,
     org: Option<String>,
     shortcuts: bool,
+    /// Pinned to the taskbar.
+    pinned: bool,
+    /// Its avatar's letters.
+    initials: String,
     folder: String,
     /// Lives in Tandem's own folder (false for adopted folders, which can be moved in).
     managed: bool,
@@ -100,6 +107,7 @@ fn view(p: &Profile) -> AccountView {
         hex: hex(config::color_rgb(&p.color).unwrap_or([150, 150, 150])),
         main: false,
         open: s.open,
+        running: s.running,
         signin: match s.signin {
             SignIn::SignedIn => "in",
             SignIn::SignedOut => "out",
@@ -112,32 +120,54 @@ fn view(p: &Profile) -> AccountView {
         plan,
         org,
         shortcuts: !accounts::existing_shortcuts(p).is_empty(),
+        pinned: accounts::pinned_shortcut(p).is_some(),
+        initials: identity::initials(&p.name),
         folder: p.data_dir.display().to_string(),
         managed: p.managed,
         auto_name: p.auto_name,
     }
 }
 
+/// Claude's coral, the default Claude's colour unless you pick another.
+const CLAUDE_HEX: &str = "#d97757";
+
 fn all_views() -> anyhow::Result<Vec<AccountView>> {
     let (cfg, _) = accounts::load()?;
-    let (email, plan, org) = who(identity::for_main());
+    let main = accounts::main_profile()?;
+    let me = identity::for_main();
+    // Named in Tandem: its name's initials. Otherwise yours, the way Claude shows them.
+    let initials = match (&cfg.main_name, &me) {
+        (Some(n), _) => identity::initials(n),
+        (None, Some(i)) => identity::initials(&i.full_person()),
+        (None, None) => "C".into(),
+    };
+    let (email, plan, org) = who(me);
+    let (main_open, main_running) = accounts::main_state();
     let mut v = vec![AccountView {
-        id: "main".into(),
-        name: "Default".into(),
-        title: email.clone().unwrap_or_else(|| "Claude".into()),
-        color: "main".into(),
-        hex: "#9a948d".into(),
+        id: main.id.clone(),
+        name: main.name.clone(),
+        // Its name if you gave it one; otherwise who is signed in.
+        title: cfg
+            .main_name
+            .clone()
+            .or_else(|| email.clone())
+            .unwrap_or_else(|| "Claude".into()),
+        hex: config::color_rgb(&main.color)
+            .map(hex)
+            .unwrap_or_else(|| CLAUDE_HEX.into()),
+        color: main.color.clone(),
         main: true,
-        open: accounts::main_open(),
+        open: main_open,
+        running: main_running,
         signin: if email.is_some() { "in" } else { "unknown" },
         since: None,
         email,
         plan,
         org,
-        shortcuts: false,
-        folder: paths::main_data_dir()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default(),
+        shortcuts: !accounts::existing_shortcuts(&main).is_empty(),
+        pinned: accounts::pinned_shortcut(&main).is_some(),
+        initials,
+        folder: main.data_dir.display().to_string(),
         managed: true,
         auto_name: false,
     }];
@@ -226,8 +256,11 @@ fn start_signin(app: &AppHandle, install: claude::Install, p: Profile) {
 /// Open (or bring forward) an account. A signed-out account also gets its sign-in watched.
 fn open_now(app: &AppHandle, id: &str) -> anyhow::Result<()> {
     let install = claude::find()?;
-    if id == "main" {
+    if accounts::is_main(id) {
         launch::open(&install.alias, None)?;
+        // Pinned through Tandem: its window joins that pin.
+        let main = accounts::main_profile()?;
+        std::thread::spawn(move || accounts::tag_when_open(&main, Duration::from_secs(30)));
         return Ok(());
     }
     let (cfg, _) = accounts::load()?;
@@ -237,6 +270,9 @@ fn open_now(app: &AppHandle, id: &str) -> anyhow::Result<()> {
     }
     let needs_signin = accounts::status(&p).signin != SignIn::SignedIn;
     launch::open(&install.alias, Some(&p))?;
+    // Its own taskbar button as soon as its window shows (the watcher would get there too, later).
+    let q = p.clone();
+    std::thread::spawn(move || accounts::tag_when_open(&q, Duration::from_secs(30)));
     if needs_signin {
         start_signin(app, install, p);
     }
@@ -333,12 +369,53 @@ async fn set_account_color(app: AppHandle, id: String, color: String) -> Res<()>
     Ok(())
 }
 
+/// Ask Windows to pin an account to the taskbar. Windows shows its own Yes/No prompt.
+/// Returns "pinned", "already", "declined" or "unavailable" (pin it from its taskbar button instead).
+#[tauri::command]
+async fn pin_account(app: AppHandle, id: String) -> Res<&'static str> {
+    let outcome = blocking(move || {
+        let install = claude::find()?;
+        let p = accounts::find_any(&id)?;
+        if accounts::pinned_shortcut(&p).is_some() {
+            return Ok("already");
+        }
+        // Windows pins Start menu entries: make sure there is one, carrying the account's ID.
+        let desktop_dir = tandem::shortcut::desktop_dir()?;
+        let desktop = accounts::existing_shortcuts(&p)
+            .iter()
+            .any(|l| l.parent().is_some_and(|d| paths::same_path(d, &desktop_dir)));
+        accounts::make_shortcuts(&install, &p, desktop, true)?;
+        accounts::tag_open_windows();
+        // The helper asks as the account's app, from the front, which we're in a position to allow.
+        taskbar::request::let_others_come_forward();
+        let out = std::process::Command::new(accounts::opener_exe()?)
+            .args(["--pin", &p.id])
+            .output()?;
+        Ok(match out.status.code().and_then(taskbar::PinOutcome::from_code) {
+            Some(taskbar::PinOutcome::Pinned) => {
+                accounts::tag_now(&p); // the default Claude's window moves onto its new pin
+                "pinned"
+            }
+            Some(taskbar::PinOutcome::AlreadyPinned) => "already",
+            Some(taskbar::PinOutcome::NotPinned) => "declined",
+            Some(taskbar::PinOutcome::Unavailable) => {
+                // To be pinned by hand, the window needs a button of its own (the default's too).
+                accounts::tag_now(&p);
+                "unavailable"
+            }
+            None => anyhow::bail!("Pinning didn't work: {}", String::from_utf8_lossy(&out.stdout).trim()),
+        })
+    })
+    .await?;
+    changed(&app);
+    Ok(outcome)
+}
+
 #[tauri::command]
 async fn make_shortcuts(app: AppHandle, id: String) -> Res<Vec<String>> {
     let made = blocking(move || {
         let install = claude::find()?;
-        let (cfg, _) = accounts::load()?;
-        let p = accounts::get(&cfg, &id)?.clone();
+        let p = accounts::find_any(&id)?;
         accounts::make_shortcuts(&install, &p, true, true)
     })
     .await?;
@@ -619,8 +696,10 @@ fn paint_title_bar(w: &WebviewWindow) {
 // ------------------------------------------------------------------ the tray icon
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let main = identity::for_main()
-        .map(|i| i.email_address)
+    let main = accounts::load()
+        .ok()
+        .and_then(|(c, _)| c.main_name)
+        .or_else(|| identity::for_main().map(|i| i.email_address))
         .unwrap_or_else(|| "Claude (default)".into());
     let mut b = MenuBuilder::new(app).text("open:main", main);
     if let Ok((cfg, _)) = accounts::load() {
@@ -728,6 +807,7 @@ fn main() {
             cancel_sign_in,
             rename_account,
             set_account_color,
+            pin_account,
             make_shortcuts,
             move_account,
             remove_account,
@@ -758,6 +838,12 @@ fn main() {
                     }
                 }
                 changed(&h);
+                // From then on, keep each account's windows on its own taskbar button. Claude can
+                // make new windows (say, after it updates), so look every couple of seconds.
+                loop {
+                    accounts::tag_open_windows();
+                    std::thread::sleep(Duration::from_secs(2));
+                }
             });
             // Started by hand: show the window. Started with Windows: stay quietly in the tray.
             let args: Vec<String> = std::env::args().collect();

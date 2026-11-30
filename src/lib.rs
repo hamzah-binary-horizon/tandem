@@ -15,3 +15,4 @@ pub mod procs;
 pub mod recycle;
 pub mod shortcut;
 pub mod signin;
+pub mod taskbar;

@@ -131,7 +131,11 @@ fn state_text(s: &Status) -> String {
         SignIn::SignedOut => format!("signed out{when}"),
         SignIn::Unknown => "never opened".to_string(),
     };
-    if s.open { format!("open · {st}") } else { st }
+    match (s.open, s.running) {
+        (true, _) => format!("open · {st}"),
+        (false, true) => format!("in the tray · {st}"),
+        _ => st,
+    }
 }
 
 /// Add a full stop unless the text already ends in one ("Inc." stays "Inc.").
@@ -154,11 +158,20 @@ fn list() -> Result<()> {
         })
         .unwrap_or_default()
     };
+    let main_name = cfg
+        .main_name
+        .clone()
+        .unwrap_or_else(|| "Claude's default window".into());
     let rows: Vec<[String; 4]> = std::iter::once([
         "main".to_string(),
-        "Claude's default window".to_string(),
+        main_name,
         who(identity::for_main()),
-        if accounts::main_open() { "open" } else { "closed" }.to_string(),
+        match accounts::main_state() {
+            (true, _) => "open",
+            (false, true) => "in the tray",
+            _ => "closed",
+        }
+        .to_string(),
     ])
     .chain(cfg.profiles.iter().map(|p| {
         [
@@ -290,9 +303,8 @@ fn move_account(name: &str) -> Result<()> {
 
 fn shortcuts(name: &str, desktop: bool, start: bool) -> Result<()> {
     let install = claude::find()?;
-    let (cfg, _) = accounts::load()?;
-    let p = accounts::get(&cfg, name)?;
-    for m in accounts::make_shortcuts(&install, p, desktop, start)? {
+    let p = accounts::find_any(name)?;
+    for m in accounts::make_shortcuts(&install, &p, desktop, start)? {
         println!("✓ {}", m.display());
     }
     Ok(())

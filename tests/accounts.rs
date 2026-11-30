@@ -93,6 +93,41 @@ fn account_life_cycle() {
     let (named2, _) = accounts::name_from_identity(&install, &again.id).unwrap().unwrap();
     assert_eq!(named2.name, "Example Industries Inc. (2)");
 
+    // --- the default Claude: a name and colour of its own in Tandem, and back to Claude's
+    let main = accounts::main_profile().unwrap();
+    assert_eq!((main.name.as_str(), main.color.as_str()), ("Default", "claude"));
+    accounts::set_color(&install, "main", "Teal").unwrap();
+    accounts::rename(&install, "main", "Personal").unwrap();
+    let main = accounts::main_profile().unwrap();
+    assert_eq!((main.name.as_str(), main.color.as_str()), ("Personal", "teal"));
+    assert!(accounts::set_color(&install, "main", "chartreuse").is_err());
+    assert!(
+        accounts::set_color(&install, &named.id, "claude").is_err(),
+        "only the default can be Claude's colour"
+    );
+    assert!(
+        accounts::rename(&install, &named.id, "personal").is_err(),
+        "the default's name is taken"
+    );
+    assert!(accounts::create(Some("Personal"), None).is_err());
+    assert!(
+        accounts::rename(&install, "main", &named.name).is_err(),
+        "an account's name is taken"
+    );
+    accounts::rename(&install, "main", "Default").unwrap();
+    accounts::set_color(&install, "main", "claude").unwrap();
+    let (cfg, _) = accounts::load().unwrap();
+    assert_eq!((cfg.main_name, cfg.main_color), (None, None), "back to Claude's own");
+    assert!(
+        accounts::remove("main", false).is_err(),
+        "the default Claude can't be removed"
+    );
+    assert!(accounts::move_into_tandem("main").is_err(), "nor moved");
+
+    // --- nothing here is pinned, and no Claude window is open for these accounts
+    assert_eq!(accounts::pinned_shortcut(&named), None);
+    assert!(!accounts::tag_when_open(&named, std::time::Duration::from_millis(300)));
+
     // --- the saved settings agree; removing sends folders to the Recycle Bin
     let (cfg, _) = accounts::load().unwrap();
     assert_eq!(cfg.profiles.len(), 3);

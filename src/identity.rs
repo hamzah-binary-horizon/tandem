@@ -74,6 +74,41 @@ impl Identity {
             _ => self.person(),
         }
     }
+
+    /// The person's full name if Claude has it (what Claude's own avatar is made from).
+    pub fn full_person(&self) -> String {
+        [&self.full_name, &self.display_name]
+            .into_iter()
+            .flatten()
+            .map(|s| s.trim())
+            .find(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| self.person())
+    }
+}
+
+/// Up to two initials for an avatar, the way Claude shows yours: "Sam Lee" → "SL",
+/// "Example Industries Inc." → "EI", "sam@example.com" → "S".
+pub fn initials(text: &str) -> String {
+    const SKIP: [&str; 8] = ["inc", "llc", "ltd", "co", "corp", "gmbh", "the", "of"];
+    let text = text.split('@').next().unwrap_or("");
+    let words: Vec<&str> = text
+        .split(|c: char| c.is_whitespace() || c == '.' || c == ',' || c == '-' || c == '_')
+        .filter(|w| w.chars().next().is_some_and(char::is_alphanumeric))
+        .collect();
+    let keep: Vec<&str> = words
+        .iter()
+        .copied()
+        .filter(|w| !SKIP.contains(&w.to_lowercase().as_str()))
+        .collect();
+    let pick = if keep.is_empty() { &words } else { &keep };
+    let s: String = pick
+        .iter()
+        .take(2)
+        .filter_map(|w| w.chars().next())
+        .flat_map(char::to_uppercase)
+        .collect();
+    if s.is_empty() { "?".into() } else { s }
 }
 
 /// Read `oauthAccount` from a `.claude.json`.
@@ -165,6 +200,18 @@ mod tests {
             "empty display name falls back to full name"
         );
         assert_eq!(id.plan().as_deref(), Some("Pro"));
+    }
+
+    #[test]
+    fn initials_like_claude() {
+        assert_eq!(initials("Sam Lee"), "SL");
+        assert_eq!(initials("Example Industries Inc."), "EI");
+        assert_eq!(initials("The Co"), "TC", "all filler words: use them anyway");
+        assert_eq!(initials("sam@example.com"), "S");
+        assert_eq!(initials("sam.lee@example.net"), "SL");
+        assert_eq!(initials("Account 2"), "A2");
+        assert_eq!(initials("  "), "?");
+        assert_eq!(parse(TEAM).unwrap().full_person(), "Sam Lee");
     }
 
     #[test]

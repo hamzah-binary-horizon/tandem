@@ -4,7 +4,7 @@ use crate::claude::Install;
 use crate::config::{self, Config, MARKER, Profile};
 use crate::identity::{self, Identity};
 use crate::signin::{self, SignIn};
-use crate::{icon, launch, paths, procs, recycle, shortcut};
+use crate::{icon, launch, paths, procs, recycle, shortcut, taskbar};
 use anyhow::{Context, Result, anyhow, bail};
 use std::path::{Path, PathBuf};
 
@@ -24,6 +24,52 @@ pub fn get<'a>(cfg: &'a Config, key: &str) -> Result<&'a Profile> {
     })
 }
 
+/// The key for Claude's default window, in commands, shortcuts and `tandem-open`.
+pub const MAIN: &str = "main";
+
+pub fn is_main(key: &str) -> bool {
+    key.trim().eq_ignore_ascii_case(MAIN)
+}
+
+/// The default Claude, described like an account so it can have a name, colour, shortcuts and a
+/// pin. Its folders are Claude's own: nothing given this may ever write to them (it is never
+/// moved, removed or marked; only its shortcuts, icon and taskbar button use it).
+pub fn main_profile() -> Result<Profile> {
+    let (cfg, _) = load()?;
+    let data = paths::main_data_dir()?;
+    Ok(Profile {
+        id: MAIN.into(),
+        name: cfg.main_name.clone().unwrap_or_else(|| "Default".into()),
+        color: cfg
+            .main_color
+            .clone()
+            .filter(|c| config::color_rgb(c).is_some())
+            .unwrap_or_else(|| CLAUDE_COLOR.into()),
+        config_dir: data.clone(),
+        data_dir: data,
+        managed: false,
+        auto_name: false,
+    })
+}
+
+/// An account, or the default Claude for "main": for things both can have (shortcuts, a pin).
+pub fn find_any(key: &str) -> Result<Profile> {
+    if is_main(key) {
+        return main_profile();
+    }
+    let (cfg, _) = load()?;
+    get(&cfg, key).cloned()
+}
+
+/// Its running Claude, if any.
+fn running(p: &Profile) -> Option<procs::Instance> {
+    if p.id == MAIN {
+        launch::find(None)
+    } else {
+        launch::find(Some(p))
+    }
+}
+
 /// `tandem-open.exe`, which shortcuts run. It sits next to whichever Tandem program is running.
 pub fn opener_exe() -> Result<PathBuf> {
     let o = std::env::current_exe()?.with_file_name("tandem-open.exe");
@@ -40,23 +86,38 @@ pub fn opener_exe() -> Result<PathBuf> {
 
 #[derive(Debug, Clone)]
 pub struct Status {
+    /// Its window is on screen (or minimised).
     pub open: bool,
+    /// Its Claude is running, maybe only in the tray with no window. It must be quit before the
+    /// account can be moved or removed.
+    pub running: bool,
     pub signin: SignIn,
     /// When Claude's log last said so, e.g. "2026-11-29 03:33:49".
     pub since: Option<String>,
 }
 
+/// (open, running) for a running Claude, or for none.
+fn open_running(inst: Option<procs::Instance>) -> (bool, bool) {
+    match inst {
+        Some(i) => (procs::main_window(i.pid).is_some(), true),
+        None => (false, false),
+    }
+}
+
 pub fn status(p: &Profile) -> Status {
     let (signin, since) = signin::sign_in_state(&p.data_dir);
+    let (open, running) = open_running(launch::find(Some(p)));
     Status {
-        open: launch::find(Some(p)).is_some(),
+        open,
+        running,
         signin,
         since,
     }
 }
 
-pub fn main_open() -> bool {
-    launch::find(None).is_some()
+/// The default Claude's (open, running).
+pub fn main_state() -> (bool, bool) {
+    open_running(launch::find(None))
 }
 
 // ------------------------------------------------------------------ markers
@@ -191,21 +252,33 @@ pub fn icon_path(p: &Profile) -> Result<PathBuf> {
     Ok(paths::icons_dir()?.join(format!("{}-{}.ico", p.id, p.color)))
 }
 
+/// Is this icon file one of this account's (any colour)? `<id>-<colour>.ico`, or `<id>.ico` from
+/// older versions. Matching the colour too keeps "main" from claiming "main-street"'s icons.
+fn is_icon_of(file_name: &str, id: &str) -> bool {
+    let Some(rest) = file_name.strip_suffix(".ico") else {
+        return false;
+    };
+    rest == id
+        || rest
+            .strip_prefix(id)
+            .and_then(|r| r.strip_prefix('-'))
+            .is_some_and(|c| c == CLAUDE_COLOR || config::color_rgb(c).is_some())
+}
+
 /// Draw the account's icon (Claude's logo with its colour dot), removing older ones.
 pub fn make_icon(install: &Install, p: &Profile) -> Option<PathBuf> {
     let path = icon_path(p).ok()?;
     if !path.exists() {
         let logo = install.logo()?;
-        icon::make(&logo, config::color_rgb(&p.color)?, &path).ok()?;
+        // "claude" (the default Claude's own colour) has no dot: it's Claude's logo as it is.
+        icon::make(&logo, config::color_rgb(&p.color), &path).ok()?;
     }
     if let Ok(dir) = paths::icons_dir()
         && let Ok(entries) = std::fs::read_dir(dir)
     {
-        let prefix = format!("{}-", p.id);
-        let legacy = format!("{}.ico", p.id);
         for e in entries.flatten() {
             let n = e.file_name().to_string_lossy().to_string();
-            if (n.starts_with(&prefix) || n == legacy) && e.path() != path && n.ends_with(".ico") {
+            if is_icon_of(&n, &p.id) && e.path() != path {
                 let _ = std::fs::remove_file(e.path());
             }
         }
@@ -217,7 +290,12 @@ pub fn make_shortcuts(install: &Install, p: &Profile, desktop: bool, start: bool
     let opener = opener_exe()?;
     let icon = make_icon(install, p);
     let workdir = opener.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let description = format!("Claude, signed in as {}, in its own window", p.name);
+    let description = if p.id == MAIN {
+        "Claude, your default window".to_string()
+    } else {
+        format!("Claude, signed in as {}, in its own window", p.name)
+    };
+    let app_id = taskbar::app_id(&p.id);
     let [d, s] = shortcut_paths(&p.name)?;
     let mut made = Vec::new();
     for (want, lnk) in [(desktop, d), (start, s)] {
@@ -230,26 +308,37 @@ pub fn make_shortcuts(install: &Install, p: &Profile, desktop: bool, start: bool
                     icon: icon.as_deref(),
                     description: &description,
                     workdir: &workdir,
+                    app_id: Some(&app_id),
                 },
             )?;
             made.push(lnk);
         }
     }
+    // A pinned account keeps its pin's file; only its icon follows the colour.
+    if let (Some(pin), Some(icon)) = (pinned_shortcut(p), icon.as_deref()) {
+        let _ = shortcut::set_icon(&pin, icon);
+    }
     Ok(made)
 }
 
-/// Point accounts' shortcuts at this copy of Tandem (after an update, reinstall or move).
+/// Point accounts' shortcuts at this copy of Tandem (after an update, reinstall or move), and give
+/// shortcuts from older versions the account's taskbar identity.
 /// Returns how many accounts had their shortcuts remade.
 pub fn repair_shortcuts(install: &Install) -> usize {
     let (Ok(opener), Ok((cfg, _))) = (opener_exe(), load()) else {
         return 0;
     };
     let mut fixed = 0;
-    for p in &cfg.profiles {
+    let all: Vec<Profile> = main_profile().into_iter().chain(cfg.profiles).collect();
+    for p in &all {
         let Ok([d, s]) = shortcut_paths(&p.name) else { continue };
+        let app_id = taskbar::app_id(&p.id);
         let stale = |l: &Path| {
             shortcut::read(l).is_ok_and(|(t, a)| {
-                a == p.id && t.to_lowercase().ends_with("tandem-open.exe") && !paths::same_path(Path::new(&t), &opener)
+                a == p.id
+                    && t.to_lowercase().ends_with("tandem-open.exe")
+                    && (!paths::same_path(Path::new(&t), &opener)
+                        || shortcut::app_id(l).as_deref() != Some(app_id.as_str()))
             })
         };
         if (stale(&d) || stale(&s)) && make_shortcuts(install, p, is_ours(&d, &p.id), is_ours(&s, &p.id)).is_ok() {
@@ -257,6 +346,84 @@ pub fn repair_shortcuts(install: &Install) -> usize {
         }
     }
     fixed
+}
+
+// ------------------------------------------------------------------ taskbar
+
+/// The account's pinned taskbar shortcut, if it is pinned.
+pub fn pinned_shortcut(p: &Profile) -> Option<PathBuf> {
+    let app_id = taskbar::app_id(&p.id);
+    std::fs::read_dir(shortcut::pinned_dir().ok()?)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|l| l.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")))
+        .find(|l| shortcut::app_id(l).as_deref() == Some(app_id.as_str()) || is_ours(l, &p.id))
+}
+
+/// Does this account get a taskbar button of its own? Every added account does. The default
+/// Claude keeps Claude's own button, unless you pinned it through Tandem: then its windows join
+/// that pin instead.
+fn own_button(p: &Profile) -> bool {
+    p.id != MAIN || pinned_shortcut(p).is_some()
+}
+
+/// Give accounts' open windows their own taskbar buttons. Returns how many windows changed.
+pub fn tag_open_windows() -> usize {
+    let (Ok((cfg, _)), Ok(opener)) = (load(), opener_exe()) else {
+        return 0;
+    };
+    let instances = procs::claude_instances();
+    let mut n = 0;
+    let main = main_profile().ok().filter(own_button);
+    for p in main.iter().chain(&cfg.profiles) {
+        let Some(inst) = instances.iter().find(|i| match &i.user_data_dir {
+            None => p.id == MAIN,
+            Some(d) => p.id != MAIN && paths::same_path(d, &p.data_dir),
+        }) else {
+            continue;
+        };
+        n += tag_windows_of(p, inst.pid, &opener);
+    }
+    n
+}
+
+fn tag_windows_of(p: &Profile, pid: u32, opener: &Path) -> usize {
+    let icon = icon_path(p).ok().filter(|i| i.exists());
+    let relaunch = taskbar::Relaunch::new(opener, &p.id, &p.name, icon.as_deref());
+    let app_id = taskbar::app_id(&p.id);
+    procs::windows_of(pid)
+        .into_iter()
+        .filter(|h| taskbar::tag_window(*h, &app_id, &relaunch).unwrap_or(false))
+        .count()
+}
+
+/// Give an account's open windows their own taskbar button now, even the default Claude's before
+/// it is pinned (so it can be pinned from that button). Returns how many windows changed.
+pub fn tag_now(p: &Profile) -> usize {
+    match (running(p), opener_exe()) {
+        (Some(inst), Ok(opener)) => tag_windows_of(p, inst.pid, &opener),
+        _ => 0,
+    }
+}
+
+/// Wait for an account's window to appear (after opening it), then give it its own taskbar button.
+pub fn tag_when_open(p: &Profile, timeout: std::time::Duration) -> bool {
+    let Ok(opener) = opener_exe() else { return false };
+    if !own_button(p) {
+        return false;
+    }
+    let end = std::time::Instant::now() + timeout;
+    while std::time::Instant::now() < end {
+        if let Some(inst) = running(p)
+            && !procs::windows_of(inst.pid).is_empty()
+        {
+            tag_windows_of(p, inst.pid, &opener);
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    false
 }
 
 // ------------------------------------------------------------------ edit
@@ -273,14 +440,15 @@ fn save_profile(updated: &Profile) -> Result<()> {
 }
 
 /// Change the display name. Its shortcuts are renamed too; folders and id stay the same.
+/// "main" names the default Claude (only in Tandem; "Default" puts it back).
 pub fn rename(install: &Install, id: &str, new_name: &str) -> Result<Profile> {
-    let (cfg, _) = load()?;
-    let old = get(&cfg, id)?.clone();
+    let (cfg, file) = load()?;
+    let old = find_any(id)?;
     let new_name = new_name.trim();
     if new_name.is_empty() {
         bail!("the name can't be empty");
     }
-    if new_name.eq_ignore_ascii_case("main") {
+    if is_main(new_name) {
         bail!("'main' means Claude's default window; pick another name");
     }
     if let Some(other) = cfg.find(new_name)
@@ -288,11 +456,21 @@ pub fn rename(install: &Install, id: &str, new_name: &str) -> Result<Profile> {
     {
         bail!("there is already an account called {new_name}");
     }
+    if old.id != MAIN && main_profile().is_ok_and(|m| m.name.eq_ignore_ascii_case(new_name)) {
+        bail!("your default Claude is called {new_name}; pick another name");
+    }
     let had = existing_shortcuts(&old);
     let mut p = old.clone();
     p.name = new_name.to_string();
     p.auto_name = false;
-    save_profile(&p)?;
+    if p.id == MAIN {
+        let mut cfg = cfg;
+        cfg.main_name = (!new_name.eq_ignore_ascii_case("Default")).then(|| new_name.to_string());
+        cfg.save(&file)?;
+        p = main_profile()?;
+    } else {
+        save_profile(&p)?;
+    }
     if !had.is_empty() {
         let [d, s] = shortcut_paths(&old.name)?;
         let (desktop, start) = (had.contains(&d), had.contains(&s));
@@ -304,24 +482,37 @@ pub fn rename(install: &Install, id: &str, new_name: &str) -> Result<Profile> {
     Ok(p)
 }
 
-/// Change the colour; its icon and shortcuts follow.
+/// Change the colour; its icon and shortcuts follow. "main" colours the default Claude, which
+/// may also go back to Claude's own ("claude").
 pub fn set_color(install: &Install, id: &str, color: &str) -> Result<Profile> {
-    let (cfg, _) = load()?;
-    let mut p = get(&cfg, id)?.clone();
-    if config::color_rgb(color).is_none() {
+    let mut p = find_any(id)?;
+    let color = color.trim().to_ascii_lowercase();
+    if config::color_rgb(&color).is_none() && !(p.id == MAIN && color == CLAUDE_COLOR) {
         bail!("{color} isn't a colour Tandem knows");
     }
     let had = existing_shortcuts(&p);
-    p.color = color.to_ascii_lowercase();
-    save_profile(&p)?;
+    if p.id == MAIN {
+        let (mut cfg, file) = load()?;
+        cfg.main_color = (color != CLAUDE_COLOR).then(|| color.clone());
+        cfg.save(&file)?;
+        p = main_profile()?;
+    } else {
+        p.color = color;
+        save_profile(&p)?;
+    }
     if had.is_empty() {
-        make_icon(install, &p);
+        if let (Some(pin), Some(icon)) = (pinned_shortcut(&p), make_icon(install, &p)) {
+            let _ = shortcut::set_icon(&pin, &icon);
+        }
     } else {
         let [d, s] = shortcut_paths(&p.name)?;
         make_shortcuts(install, &p, had.contains(&d), had.contains(&s))?;
     }
     Ok(p)
 }
+
+/// The default Claude's colour when you haven't picked one: Claude's own (its logo, no dot).
+pub const CLAUDE_COLOR: &str = "claude";
 
 // ------------------------------------------------------------------ move
 
@@ -447,8 +638,7 @@ fn remove_icons(id: &str) {
         && let Ok(entries) = std::fs::read_dir(dir)
     {
         for e in entries.flatten() {
-            let n = e.file_name().to_string_lossy().to_string();
-            if n.starts_with(&format!("{id}-")) || n == format!("{id}.ico") {
+            if is_icon_of(&e.file_name().to_string_lossy(), id) {
                 let _ = std::fs::remove_file(e.path());
             }
         }

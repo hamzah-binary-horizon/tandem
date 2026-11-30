@@ -30,8 +30,16 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 toml = "1.2.3"
+windows-future = "0.3.2"
 windows = { version = "0.62.2", features = [
+    "Foundation",
+    "UI_Shell",
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_EnhancedStorage",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_UI_Shell_PropertiesSystem",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Threading",
     "Wdk_System_Threading",

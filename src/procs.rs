@@ -193,11 +193,11 @@ pub fn main_instance() -> Option<Instance> {
     claude_instances().into_iter().find(|i| i.user_data_dir.is_none())
 }
 
-/// The visible, titled, top-level window of a process.
-pub fn main_window(pid: u32) -> Option<HWND> {
+/// A process's visible, titled, top-level windows: the ones that get a taskbar button.
+pub fn windows_of(pid: u32) -> Vec<HWND> {
     struct Search {
         pid: u32,
-        found: Option<HWND>,
+        found: Vec<HWND>,
     }
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
         unsafe {
@@ -206,17 +206,21 @@ pub fn main_window(pid: u32) -> Option<HWND> {
             GetWindowThreadProcessId(h, Some(&mut wpid));
             let owned = matches!(GetWindow(h, GW_OWNER), Ok(o) if !o.is_invalid());
             if wpid == s.pid && IsWindowVisible(h).as_bool() && !owned && GetWindowTextLengthW(h) > 0 {
-                s.found = Some(h);
-                return BOOL(0);
+                s.found.push(h);
             }
             BOOL(1)
         }
     }
-    let mut s = Search { pid, found: None };
+    let mut s = Search { pid, found: Vec::new() };
     unsafe {
         let _ = EnumWindows(Some(each), LPARAM(&mut s as *mut Search as isize));
     }
     s.found
+}
+
+/// The process's main window (the first of `windows_of`).
+pub fn main_window(pid: u32) -> Option<HWND> {
+    windows_of(pid).into_iter().next()
 }
 
 pub fn bring_to_front(h: HWND) {

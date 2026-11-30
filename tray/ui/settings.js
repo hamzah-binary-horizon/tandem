@@ -35,16 +35,20 @@ function primaryAction(a) {
   return btn("tonal", a.open ? "Show" : "Open", null, () => openIt(a));
 }
 
+// The default Claude gets everything that leaves Claude's own folder alone. Sign-in is Claude's
+// own business there, and it can't be moved or removed: it *is* Claude.
 function menuFor(a) {
-  if (a.main) return [{ icon: "folder", label: "Show folder", run: () => invoke("show_folder", { id: "main" }) }];
   return [
     { icon: "edit", label: "Edit name and colour", run: () => openEdit(a) },
-    a.signin === "in" && signing !== a.id && { icon: "refresh", label: "Sign in again", run: () => signIn(a) },
+    !a.main && a.signin === "in" && signing !== a.id && { icon: "refresh", label: "Sign in again", run: () => signIn(a) },
+    a.pinned
+      ? { icon: "pinned", label: "Pinned to taskbar", run: () => toast("To unpin it, right-click it on the taskbar and choose Unpin from taskbar.") }
+      : { icon: "pin", label: "Pin to taskbar", run: () => pinIt(a) },
     { icon: "link", label: a.shortcuts ? "Make shortcuts again" : "Add Desktop and Start shortcuts", run: () => makeShortcuts(a) },
     { icon: "folder", label: "Show folder", run: () => invoke("show_folder", { id: a.id }) },
-    !a.managed && { icon: "move", label: "Move into Tandem's folder", run: () => moveIt(a) },
-    "-",
-    { icon: "trash", label: "Remove account", danger: true, run: () => openRemove(a) },
+    !a.main && !a.managed && { icon: "move", label: "Move into Tandem's folder", run: () => moveIt(a) },
+    !a.main && "-",
+    !a.main && { icon: "trash", label: "Remove account", danger: true, run: () => openRemove(a) },
   ].filter(Boolean);
 }
 
@@ -146,16 +150,18 @@ function field(label, value, help) {
   return { input, wrap, helpEl, error(msg) { wrap.classList.toggle("invalid", !!msg); helpEl.classList.toggle("error", !!msg); helpEl.textContent = msg || help || ""; } };
 }
 
-function swatches(current, onPick, label) {
+/** Colour choices. `withClaude` adds Claude's own coral first (only the default Claude has it). */
+function swatches(current, onPick, label, withClaude) {
   const group = el("div", { class: "swatches", role: "radiogroup", "aria-label": label || "Colour" });
+  const choices = withClaude ? [{ name: "claude", hex: "#d97757" }, ...swatchList] : swatchList;
   const draw = (cur) => {
-    group.replaceChildren(...swatchList.map((s) => {
+    group.replaceChildren(...choices.map((s) => {
       const b = el("button", {
         class: "sw sl", type: "button", role: "radio", "aria-checked": String(s.name === cur),
-        "aria-label": s.name, title: s.name[0].toUpperCase() + s.name.slice(1),
+        "aria-label": s.name, title: s.name === "claude" ? "Claude's own" : s.name[0].toUpperCase() + s.name.slice(1),
         onclick: () => { onPick(s.name); draw(s.name); },
       }, icon("check"));
-      b.style.background = s.hex;
+      b.style.background = s.name === "claude" ? "linear-gradient(135deg,#d97757,#b4532f)" : s.hex;
       return b;
     }));
   };
@@ -166,7 +172,7 @@ function swatches(current, onPick, label) {
 function nameProblem(v, exceptId) {
   if (!v) return "Give it a name";
   if (v.toLowerCase() === "main") return "'Main' means Claude's default window; pick another name";
-  if (accounts.some((a) => !a.main && a.id !== exceptId && a.name.toLowerCase() === v.toLowerCase())) return "You already have an account with that name";
+  if (accounts.some((a) => a.id !== exceptId && a.name.toLowerCase() === v.toLowerCase())) return "You already have an account with that name";
   return "";
 }
 
@@ -263,7 +269,7 @@ function renderAddProgress(box) {
 function openEdit(a) {
   let colour = a.color;
   showDialog((box) => {
-    const f = field("Name", a.name);
+    const f = field("Name", a.name, a.main ? "Shown in Tandem, on its shortcuts and its pin. Claude itself doesn't change." : "");
     const save = btn("filled", "Save", null, null, { type: "submit" });
     box.append(el("form", { onsubmit: async (e) => {
       e.preventDefault();
@@ -274,25 +280,63 @@ function openEdit(a) {
       let ok = true;
       if (v !== a.name) ok = (await attempt(() => invoke("rename_account", { id: a.id, name: v }))) !== undefined;
       if (ok && colour !== a.color) ok = (await attempt(() => invoke("set_account_color", { id: a.id, color: colour }))) !== undefined;
-      if (ok) { closeDialog(); toast("Saved. Its icon and shortcuts are updated."); } else save.disabled = false;
+      if (ok) { closeDialog(); toast(a.shortcuts || a.pinned ? "Saved. Its icon and shortcuts are updated." : "Saved."); } else save.disabled = false;
     } },
-      el("h2", { class: "headline-small" }, "Edit account"),
+      el("h2", { class: "headline-small" }, a.main ? "Edit your default Claude" : "Edit account"),
       f.wrap, f.helpEl,
       el("div", { class: "label-large section-label" }, "Colour"),
-      swatches(colour, (c) => { colour = c; }, `${a.name}'s colour`),
+      swatches(colour, (c) => { colour = c; }, `${a.name}'s colour`, a.main),
       el("div", { class: "actions" }, btn("text", "Cancel", null, closeDialog), save)));
     f.input.addEventListener("input", () => f.error(""));
   });
+}
+
+// --- pin
+
+async function pinIt(a) {
+  toast(`Asking Windows to pin ${a.name}…`);
+  const r = await attempt(() => invoke("pin_account", { id: a.id }));
+  if (r === "pinned" && a.main) openUnpinOriginal(a);
+  else if (r === "pinned") toast(`${a.name} is pinned to the taskbar.`);
+  else if (r === "already") toast(`${a.name} is already pinned to the taskbar.`);
+  else if (r === "declined") toast(`${a.name} wasn't pinned.`);
+  else if (r === "unavailable") openPinByHand(a);
+}
+
+/** The default Claude's window now joins the new pin, so Claude's original one is just a launcher. */
+function openUnpinOriginal(a) {
+  showDialog((box) => box.append(
+    el("div", { class: "hero ok" }, icon("check"), el("h2", { class: "headline-small" }, `${a.name} is pinned`)),
+    el("p", { class: "body-medium supporting" }, "Its window now opens on this new pin. Claude's original pin would be a second button for the same window, so unpin it:"),
+    el("ol", { class: "steps" },
+      step(1, "Right-click Claude's original button on the taskbar", "now"),
+      step(2, "Choose Unpin from taskbar", "now")),
+    el("div", { class: "actions" }, btn("filled", "Done", null, closeDialog))));
+}
+
+/** When Windows won't take the request: pin it from its own taskbar button. */
+function openPinByHand(a) {
+  showDialog((box) => box.append(
+    el("h2", { class: "headline-small" }, `Pin ${a.name} from the taskbar`),
+    el("p", { class: "body-medium supporting" }, "Windows didn't let Tandem ask, but you can pin it yourself:"),
+    el("ol", { class: "steps" },
+      step(1, a.open ? `${a.name}'s window is open, with its own taskbar button` : `Open ${a.name}`, a.open ? "done" : "now"),
+      step(2, "Right-click its button on the taskbar", "now"),
+      step(3, "Choose Pin to taskbar", "now")),
+    el("div", { class: "actions" }, btn("text", "Close", null, closeDialog),
+      a.open ? null : btn("filled", `Open ${a.name}`, null, () => { openIt(a); closeDialog(); }))));
 }
 
 // --- remove
 
 function openRemove(a) {
   showDialog((box) => {
-    if (a.open) {
+    if (a.running) {
       box.append(
-        el("h2", { class: "headline-small" }, `Close ${a.name} first`),
-        el("p", { class: "body-medium supporting" }, "Quit its Claude window (also from its tray icon), then remove it."),
+        el("h2", { class: "headline-small" }, `Quit ${a.name} first`),
+        el("p", { class: "body-medium supporting" }, a.open
+          ? "Quit its Claude window (also from its tray icon), then remove it."
+          : "Its Claude is still running in the tray: right-click its tray icon and choose Quit, then remove it."),
         el("div", { class: "actions" }, btn("text", "OK", null, closeDialog)));
       return;
     }
@@ -305,6 +349,7 @@ function openRemove(a) {
     box.append(
       el("h2", { class: "headline-small" }, `Remove ${a.name}?`),
       el("p", { class: "body-medium supporting" }, "Its folder and shortcuts go to the Recycle Bin, so you can restore them."),
+      a.pinned ? el("p", { class: "body-medium supporting" }, "It's pinned to the taskbar: right-click it there and choose Unpin from taskbar.") : null,
       el("div", { class: "actions" }, btn("text", "Cancel", null, closeDialog), remove));
   });
 }
@@ -323,7 +368,7 @@ async function makeShortcuts(a) {
 }
 
 async function moveIt(a) {
-  if (a.open) { toast(`Quit ${a.name}'s window first, then move it.`, "bad"); return; }
+  if (a.running) { toast(`Quit ${a.name} first (also from its tray icon), then move it.`, "bad"); return; }
   await attempt(() => invoke("move_account", { id: a.id }), `${a.name} now lives in Tandem's folder.`);
 }
 

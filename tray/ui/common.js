@@ -28,6 +28,7 @@ const ICON = {
   link: "", open: "", refresh: "", lock: "", more: "",
   error: "", signin: "", move: "", keyboard: "", power: "",
 };
+Object.assign(ICON, { pin: "", pinned: "", color: "" });
 function icon(name) {
   return el("span", { class: "i", "aria-hidden": "true" }, ICON[name] || "");
 }
@@ -61,10 +62,12 @@ function initial(name) {
   return c ? c.toUpperCase() : "?";
 }
 
+/** The account's initials on its colour (the default Claude: your initials, like Claude shows them). */
 function avatar(a, small) {
-  const n = el("div", { class: "avatar" + (small ? " sm" : "") + (a.main ? " is-main" : ""), "aria-hidden": "true" },
-    initial(a.title || a.name));
-  n.style.background = a.main ? "linear-gradient(135deg,#d97757,#b4532f)" : a.hex;
+  const text = a.initials || initial(a.title || a.name);
+  const claude = a.color === "claude";
+  const n = el("div", { class: "avatar" + (small ? " sm" : "") + (claude ? " on-claude" : "") + (text.length > 1 ? " two" : ""), "aria-hidden": "true" }, text);
+  n.style.background = claude ? "linear-gradient(135deg,#d97757,#b4532f)" : a.hex;
   return n;
 }
 
@@ -80,8 +83,8 @@ function shortWhen(since) {
 /** One line about an account: open or not, then who is signed in (or the plan, for the default window). */
 function stateLine(a, signing) {
   if (signing === a.id) return "Signing in…";
-  const parts = a.open ? ["Open"] : [];
-  if (a.main) parts.push("Default", a.plan);
+  const parts = a.open ? ["Open"] : a.running ? ["In the tray"] : [];
+  if (a.main) parts.push("Default", a.email && a.title !== a.email ? a.email : a.plan);
   else if (a.signin === "in") parts.push(a.email || "Signed in");
   else parts.push(a.signin === "out" ? "Signed out" : "Not signed in yet");
   return parts.filter(Boolean).join(" · ");

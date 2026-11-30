@@ -65,6 +65,7 @@ seed("Personal", personal("sam.lee@mail.example"));
 // ------------------------------------------------------------------ DevTools plumbing
 async function page(name) {
   for (let i = 0; i < 60; i++) {
+    if (appExit !== null) throw new Error(`Tandem quit (exit ${appExit}) before the ${name} page appeared`);
     try {
       const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
       const t = targets.find((x) => x.type === "page" && x.url.includes(name));
@@ -125,7 +126,12 @@ async function check(name, fn) {
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
 console.log("Starting Tandem (test copy)…");
-const app = spawn(exe.tray, [], { env, stdio: "ignore" });
+const app = spawn(exe.tray, [], { env: { ...env, RUST_BACKTRACE: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+// Keep what the app prints, to show if something goes wrong.
+let appLog = "";
+let appExit = null;
+for (const st of [app.stdout, app.stderr]) st.on("data", (d) => { appLog = (appLog + d).slice(-8000); });
+app.on("exit", (code, signal) => { appExit = signal ?? code; });
 let s, f;
 try {
   s = await page("settings.html");
@@ -176,6 +182,36 @@ try {
     assert(saved.includes('name = "Added Renamed"') && saved.includes('color = "violet"'), "tandem.toml wasn't updated");
   });
 
+  await check("accounts can be pinned; avatars show initials", async () => {
+    await s.js(`${itemFor("Acme Corp")}.querySelector(".icon-btn").click();`);
+    await s.until(`return !!document.querySelector(".menu")`, "the account menu");
+    const items = await s.js(`return [...document.querySelectorAll(".menu-i")].map(b => b.innerText.trim());`);
+    assert(items.some((t) => t.includes("Pin to taskbar")), items.join(" | "));
+    await s.js(`closeMenu();`);
+    const avatars = await s.js(`return [...document.querySelectorAll("#list .item .avatar")].map(a => a.innerText);`);
+    assert(avatars[0] === "S" && avatars.includes("A") && avatars.includes("P"), `avatars: ${avatars.join(", ")}`);
+  });
+
+  await check("the default Claude has every option that leaves Claude's folder alone", async () => {
+    const main = `document.querySelector('#list .item[data-id="main"]')`;
+    await s.js(`${main}.querySelector(".icon-btn").click();`);
+    await s.until(`return !!document.querySelector(".menu")`, "the default's menu");
+    const items = await s.js(`return [...document.querySelectorAll(".menu-i")].map(b => b.innerText.trim()).join(" | ");`);
+    for (const want of ["Edit name and colour", "Pin to taskbar", "shortcuts", "Show folder"]) assert(items.includes(want), `missing ${want}: ${items}`);
+    for (const never of ["Remove", "Move", "Sign in again"]) assert(!items.includes(never), `shouldn't offer ${never}: ${items}`);
+    await s.js(click(".menu-i", "Edit name and colour"));
+    await s.until(`return !!document.querySelector('.dialog .sw[aria-label="claude"]')`, "the Edit dialog, with Claude's own colour");
+    await s.js(`
+      document.querySelector(".dialog input[type=text]").value = "Personal Main";
+      document.querySelector('.dialog .sw[aria-label="teal"]').click();
+      document.querySelector(".dialog form").requestSubmit();`);
+    await s.until(`return ${main}?.querySelector(".body-large").innerText === "Personal Main"`, "the new name");
+    await s.until(`return ${main}?.querySelector(".avatar").style.background.includes("20, 184, 166")`, "the teal avatar");
+    assert(await s.js(`return ${main}.querySelector(".avatar").innerText === "PM" && ${main}.innerText.includes("sam@example.com");`), "initials and email");
+    const saved = readFileSync(join(home, "tandem.toml"), "utf8");
+    assert(saved.includes('main_name = "Personal Main"') && saved.includes('main_color = "teal"'), "tandem.toml wasn't updated");
+  });
+
   await check("the tray flyout lists every account, numbered", async () => {
     await f.js(`await refresh();`);
     const rows = await f.js(`return [...document.querySelectorAll(".row")].map(r => r.innerText.replace(/\\s+/g, " ").trim());`);
@@ -218,6 +254,7 @@ try {
 } catch (e) {
   results.push([false, "setup", e.message]);
   console.log(`  ✗ ${e.message}`);
+  console.log(appLog.trim() ? `\nWhat Tandem printed:\n${appLog.trim()}` : "\nTandem printed nothing.");
 } finally {
   s?.close();
   f?.close();
