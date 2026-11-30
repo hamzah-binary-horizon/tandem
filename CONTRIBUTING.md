@@ -25,7 +25,7 @@ cargo run -- list              # the CLI
 | `src/accounts.rs` | Everything you can do to an account, for any app; shared by the CLI and the tray app |
 | `src/signin.rs` | Catches an app's sign-in link and passes it to the right window |
 | `src/taskbar.rs` | Each account's own taskbar button, and pinning |
-| `src/config.rs` | The settings file (`tandem.toml`, version 2; version 1 files are read as Claude's) |
+| `src/config.rs` | The settings file (`tandem.toml`). It only grows, so older and newer Tandems read the same file |
 | `src/paths.rs` | Where things live, and the folders Tandem must never touch |
 | `tray/` | The tray app (Tauri 2). `tray/ui` is plain HTML, CSS and JS, with no bundler |
 | `tests/` | Integration tests (Rust) and `tests/ui/smoke.mjs` (UI) |

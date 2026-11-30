@@ -223,7 +223,8 @@ try {
     await s.until(`return ${main}?.querySelector(".avatar").style.background.includes("20, 184, 166")`, "the teal avatar");
     assert(await s.js(`return ${main}.querySelector(".avatar").innerText === "PM" && ${main}.innerText.includes("sam@example.com");`), "initials and email");
     const saved = readFileSync(join(home, "tandem.toml"), "utf8");
-    assert(saved.includes("[app.claude]") && saved.includes('default_name = "Personal Main"') && saved.includes('default_color = "teal"'), `tandem.toml wasn't updated:\n${saved}`);
+    // Where every Tandem, old or new, reads Claude's default window.
+    assert(saved.includes('main_name = "Personal Main"') && saved.includes('main_color = "teal"') && saved.includes("version = 1"), `tandem.toml wasn't updated:\n${saved}`);
   });
 
   if (twoApps) await check("apps sit in the drawer, each with its own accounts", async () => {

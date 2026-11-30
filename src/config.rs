@@ -1,9 +1,14 @@
 //! Tandem's settings and accounts, stored in `%LOCALAPPDATA%\Tandem\tandem.toml`.
 //!
-//! Version 2 (this one) gives every account an `app` and keeps each app's default-window
-//! settings under `[app.<key>]`. Version 1 files (from before Tandem knew more than Claude)
-//! read as they are: their accounts are Claude's, and their `main_name` / `main_color` become
-//! `[app.claude]`. The next save writes version 2.
+//! The file only ever grows: newer Tandems add fields and keep writing the old ones where older
+//! Tandems look for them, and every Tandem ignores fields it doesn't know. So old and new
+//! versions read the same file.
+//! - Each account has an `app` (missing means Claude).
+//! - Claude's default window keeps its `main_name` / `main_color` at the top, as always; other
+//!   apps' default windows have `[app.<key>]` sections.
+//!
+//! `version` goes up only for a change older Tandems can't cope with. Before such a change is
+//! written, the file is copied to `tandem.toml.v<old version>.bak`.
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -34,8 +39,12 @@ pub fn color_rgb(name: &str) -> Option<[u8; 3]> {
 /// The file name Tandem writes into every folder it is allowed to move to the Recycle Bin.
 pub const MARKER: &str = ".tandem-profile";
 
-/// The version this Tandem writes.
-pub const VERSION: u32 = 2;
+/// The version this Tandem writes. Older Tandems read it too (see the top of this file).
+pub const VERSION: u32 = 1;
+
+/// The newest version this Tandem can read. (2 was only ever written by a pre-release build,
+/// and reads the same way.)
+const READABLE: u32 = 2;
 
 fn default_app() -> String {
     crate::apps::DEFAULT.to_string()
@@ -77,17 +86,19 @@ impl AppSettings {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Config {
     pub version: u32,
+    /// Claude's default window, where every Tandem looks for it. (In memory it lives in
+    /// `apps["claude"]` like any app's; it is moved here to be written.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    main_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    main_color: Option<String>,
     /// Keep running in the tray when its window is closed. Unset: yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stay_in_tray: Option<bool>,
-    /// Version 1's default-window settings (Claude's). Read, then moved to `apps`.
-    #[serde(default, skip_serializing)]
-    main_name: Option<String>,
-    #[serde(default, skip_serializing)]
-    main_color: Option<String>,
+    /// Every app's default-window settings (Claude's are written as `main_*` above).
     #[serde(default, rename = "app", skip_serializing_if = "BTreeMap::is_empty")]
     pub apps: BTreeMap<String, AppSettings>,
     #[serde(default, rename = "profile")]
@@ -110,7 +121,11 @@ impl Default for Config {
 impl Config {
     pub fn load(path: &Path) -> Result<Config> {
         match std::fs::read_to_string(path) {
-            Ok(text) => Config::parse(&text).with_context(|| format!("{} is not valid", path.display())),
+            Ok(text) => {
+                let c = Config::parse(&text).with_context(|| format!("{} is not valid", path.display()))?;
+                backup_if_older(path, file_version(&text))?;
+                Ok(c)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
             Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
         }
@@ -118,20 +133,30 @@ impl Config {
 
     pub fn parse(text: &str) -> Result<Config> {
         let mut c: Config = toml::from_str(text)?;
-        if c.version > VERSION {
+        if c.version > READABLE {
             bail!("it was written by a newer Tandem (settings version {})", c.version);
         }
-        // Version 1: the default window's settings were Claude's, at the top.
-        let legacy = AppSettings {
-            default_name: c.main_name.take(),
-            default_color: c.main_color.take(),
+        // Claude's default window: `main_*` at the top is what every Tandem reads and writes, so
+        // it wins over an `[app.claude]` a pre-release build may have written.
+        let claude = c.apps.remove(crate::apps::DEFAULT).unwrap_or_default();
+        let s = AppSettings {
+            default_name: c.main_name.take().or(claude.default_name),
+            default_color: c.main_color.take().or(claude.default_color),
         };
-        if !legacy.is_empty() {
-            c.apps.entry(crate::apps::DEFAULT.into()).or_insert(legacy);
-        }
+        c.apps.insert(crate::apps::DEFAULT.into(), s);
         c.apps.retain(|_, s| !s.is_empty());
         c.version = VERSION;
         Ok(c)
+    }
+
+    /// The file as written: Claude's default window back at the top, where older Tandems look.
+    fn to_disk(&self) -> Config {
+        let mut d = self.clone();
+        let claude = d.apps.remove(crate::apps::DEFAULT).unwrap_or_default();
+        d.main_name = claude.default_name;
+        d.main_color = claude.default_color;
+        d.version = VERSION;
+        d
     }
 
     /// Write to a temporary file first, then replace, so a crash never leaves half a file.
@@ -140,7 +165,7 @@ impl Config {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, toml::to_string_pretty(self)?)?;
+        std::fs::write(&tmp, toml::to_string_pretty(&self.to_disk())?)?;
         std::fs::rename(&tmp, path).with_context(|| format!("saving {}", path.display()))?;
         Ok(())
     }
@@ -186,6 +211,34 @@ impl Config {
                     && s.default_name.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(n))
             })
     }
+}
+
+/// The `version` a settings file says it is (0 if it doesn't say).
+fn file_version(text: &str) -> u32 {
+    #[derive(Deserialize)]
+    struct V {
+        #[serde(default)]
+        version: u32,
+    }
+    toml::from_str::<V>(text).map(|v| v.version).unwrap_or(0)
+}
+
+/// Before a Tandem that writes a newer version saves over an older file, keep a copy of the old
+/// one (`tandem.toml.v1.bak`), so going back to an older Tandem stays possible. Only the first
+/// copy is kept.
+pub fn backup_if_older(path: &Path, file_version: u32) -> Result<Option<PathBuf>> {
+    if file_version >= VERSION {
+        return Ok(None);
+    }
+    let name = format!(
+        "{}.v{file_version}.bak",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    );
+    let backup = path.with_file_name(name);
+    if !backup.exists() {
+        std::fs::copy(path, &backup).with_context(|| format!("backing up {}", path.display()))?;
+    }
+    Ok(Some(backup))
 }
 
 /// A short id from a display name: "My Work!" -> "my-work".
@@ -260,15 +313,86 @@ mod tests {
                 default_color: Some("teal".into()),
             },
         );
+        c.set_app(
+            "sample",
+            AppSettings {
+                default_name: Some("Home".into()),
+                default_color: None,
+            },
+        );
         c.save(&file).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(text.contains("[app.claude]") && text.contains("version = 2"), "{text}");
+        assert!(text.contains("version = 1"), "{text}");
+        assert!(
+            text.contains("main_color = \"teal\""),
+            "Claude's stays where every Tandem reads it: {text}"
+        );
+        assert!(
+            !text.contains("[app.claude]") && text.contains("[app.sample]"),
+            "{text}"
+        );
         assert_eq!(Config::load(&file).unwrap(), c);
+        assert!(
+            !dir.join("tandem.toml.v0.bak").exists(),
+            "no backup when nothing changes format"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Tandem 0.1.0's settings, exactly: what an older Tandem reads.
+    #[derive(Deserialize)]
+    struct OldConfig {
+        version: u32,
+        main_name: Option<String>,
+        main_color: Option<String>,
+        stay_in_tray: Option<bool>,
+        #[serde(default, rename = "profile")]
+        profiles: Vec<OldProfile>,
+    }
+    #[derive(Deserialize)]
+    #[allow(dead_code)]
+    struct OldProfile {
+        id: String,
+        name: String,
+        color: String,
+        data_dir: PathBuf,
+        config_dir: PathBuf,
+        #[serde(default)]
+        managed: bool,
+    }
+
     #[test]
-    fn reads_version_1_as_claude() {
+    fn an_older_tandem_reads_what_this_one_writes() {
+        let mut c = Config {
+            profiles: vec![sample()],
+            stay_in_tray: Some(false),
+            ..Config::default()
+        };
+        c.set_app(
+            "claude",
+            AppSettings {
+                default_name: Some("Personal".into()),
+                default_color: Some("blue".into()),
+            },
+        );
+        c.set_app(
+            "sample",
+            AppSettings {
+                default_name: None,
+                default_color: Some("pink".into()),
+            },
+        );
+        let written = toml::to_string_pretty(&c.to_disk()).unwrap();
+        let old: OldConfig = toml::from_str(&written).expect("an older Tandem must read it");
+        assert_eq!(old.version, 1, "older Tandems refuse anything else");
+        assert_eq!(old.main_name.as_deref(), Some("Personal"));
+        assert_eq!(old.main_color.as_deref(), Some("blue"));
+        assert_eq!(old.stay_in_tray, Some(false));
+        assert_eq!(old.profiles[0].id, "work");
+    }
+
+    #[test]
+    fn reads_what_older_tandems_wrote() {
         let v1 = r#"
             version = 1
             main_name = "Personal"
@@ -283,19 +407,37 @@ mod tests {
             managed = true
         "#;
         let c = Config::parse(v1).unwrap();
-        assert_eq!(c.version, 2);
-        assert_eq!(c.profiles[0].app, "claude");
+        assert_eq!(c.version, 1);
+        assert_eq!(c.profiles[0].app, "claude", "no app means Claude");
         assert_eq!(c.app("claude").default_name.as_deref(), Some("Personal"));
         assert_eq!(c.app("claude").default_color.as_deref(), Some("blue"));
-        let written = toml::to_string_pretty(&c).unwrap();
-        assert!(
-            !written.contains("main_name") && written.contains("[app.claude]"),
-            "{written}"
-        );
+        // A pre-release build wrote version 2 with [app.claude]; it reads the same way.
+        let pre = Config::parse("version = 2\n[app.claude]\ndefault_color = \"teal\"\n").unwrap();
+        assert_eq!(pre.app("claude").default_color.as_deref(), Some("teal"));
         assert!(
             Config::parse("version = 3").is_err(),
-            "newer settings are refused, not guessed at"
+            "newer, incompatible settings are refused, not guessed at"
         );
+    }
+
+    #[test]
+    fn backs_up_an_older_file_before_a_format_change() {
+        let dir = std::env::temp_dir().join(format!("tandem-backup-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("tandem.toml");
+        std::fs::write(&file, "version = 0\n").unwrap();
+        let backup = backup_if_older(&file, 0).unwrap().unwrap();
+        assert_eq!(backup.file_name().unwrap(), "tandem.toml.v0.bak");
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), "version = 0\n");
+        std::fs::write(&file, "changed").unwrap();
+        backup_if_older(&file, 0).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&backup).unwrap(),
+            "version = 0\n",
+            "the first copy is kept"
+        );
+        assert_eq!(backup_if_older(&file, VERSION).unwrap(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

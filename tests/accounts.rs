@@ -61,7 +61,13 @@ fn account_life_cycle() {
     );
     assert_eq!(read(&moved_old.data_dir.join("Cookies")), "old");
     assert!(!old_root.exists());
-    assert!(read(&home.join("tandem.toml")).contains("version = 2"));
+    // Saved, the file stays one older Tandems read: still version 1, Claude's default at the top.
+    let saved = read(&home.join("tandem.toml"));
+    assert!(
+        saved.contains("version = 1") && saved.contains("main_name = \"Personal\""),
+        "{saved}"
+    );
+    assert!(saved.contains("app = \"claude\""), "{saved}");
     accounts::rename("main", "Default").unwrap();
 
     // --- adopt a signed-in folder from elsewhere, then move it in
