@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tandem::apps::claude::CLAUDE;
 use tandem::signin::Catcher;
 
 /// The catcher sees every process on the machine, so these tests must not overlap.
@@ -39,7 +40,7 @@ fn watch(c: &mut Catcher, for_ms: u64, early: Option<Instant>) -> (Option<String
 fn catches_a_windows_style_launch_with_a_sign_in_link() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let exe = fake_claude("yes");
-    let mut catcher = Catcher::watching(&["claude.exe"]);
+    let mut catcher = Catcher::new(&CLAUDE);
     let started = Instant::now();
     let mut child = Command::new(&exe)
         .args(["--", "claude://login/google-auth?code=TEST&state=TEST"])
@@ -57,7 +58,7 @@ fn catches_a_windows_style_launch_with_a_sign_in_link() {
 fn ignores_tandem_launches_and_other_links() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let exe = fake_claude("no");
-    let mut catcher = Catcher::watching(&["claude.exe"]);
+    let mut catcher = Catcher::new(&CLAUDE);
     // Tandem's own forwarding launch carries --user-data-dir: never caught.
     let mut a = Command::new(&exe)
         .env("FAKE_CLAUDE_MS", "800")

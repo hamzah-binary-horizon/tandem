@@ -23,19 +23,32 @@ function trailing(a, i) {
   return parts;
 }
 
+function row(a, i) {
+  return el("button", {
+    class: "row sl", role: "listitem", type: "button", "data-id": a.id,
+    title: `Open ${a.title}`,
+    onclick: () => attempt(() => invoke("open_account", { id: a.id })),
+  },
+    avatar(a),
+    el("div", { class: "text" },
+      el("span", { class: "body-large" }, a.title),
+      el("span", { class: "body-medium variant" }, stateLine(a, signing))),
+    el("div", { class: "end" }, trailing(a, i)),
+  );
+}
+
+/** Every account, app by app. With more than one app, each app's come under its name;
+ *  the 1–9 keys count across all of them. */
 function render() {
-  rows.replaceChildren(...accounts.map((a, i) =>
-    el("button", {
-      class: "row sl", role: "listitem", type: "button", "data-id": a.id,
-      title: `Open ${a.title}`,
-      onclick: () => attempt(() => invoke("open_account", { id: a.id })),
-    },
-      avatar(a),
-      el("div", { class: "text" },
-        el("span", { class: "body-large" }, a.title),
-        el("span", { class: "body-medium variant" }, stateLine(a, signing))),
-      el("div", { class: "end" }, trailing(a, i)),
-    )));
+  const several = new Set(accounts.map((a) => a.app)).size > 1;
+  const out = [];
+  accounts.forEach((a, i) => {
+    if (several && (i === 0 || accounts[i - 1].app !== a.app)) {
+      out.push(el("div", { class: "app-h label-medium", role: "presentation" }, appBadge({ name: a.app_name, color: a.app_color }), a.app_name));
+    }
+    out.push(row(a, i));
+  });
+  rows.replaceChildren(...out);
   if (accounts.length === 1) {
     rows.append(el("p", { class: "empty body-small" }, "Add a second account to use them side by side."));
   }

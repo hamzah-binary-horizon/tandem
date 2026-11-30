@@ -1,7 +1,11 @@
-// Tandem's settings window (Material 3): accounts list with menus and dialogs, general, about.
+// Tandem's settings window (Material 3): each app's accounts (apps in the drawer), with menus
+// and dialogs; general; about.
 "use strict";
 
-let accounts = [];
+let apps = [];        // the apps Tandem works with: { key, name, color, installed, watches_sign_in, sign_in_steps }
+let currentApp = null; // the app whose accounts are showing
+let allAccounts = []; // every app's accounts and default windows
+let accounts = [];    // the current app's
 let swatchList = [];
 let signing = null;   // id of the account whose sign-in Tandem is watching
 let addFlow = null;   // { account, stage } while the Add dialog shows sign-in progress
@@ -12,35 +16,69 @@ document.getElementById("about-mark").append(mark(56));
 document.getElementById("add-slot").append(btn("filled", "Add account", "add", () => openAdd()));
 document.getElementById("recheck-slot").append(btn("text", "Check again", "refresh", () => loadInfo(true)));
 
+/** The current app (or one by key). */
+function appOf(key) {
+  return apps.find((x) => x.key === (key || currentApp)) || apps[0] || { key: "claude", name: "Claude", color: "#d97757", watches_sign_in: true, sign_in_steps: [] };
+}
+
 // ------------------------------------------------------------------ navigation
 
+/** Pages: "accounts" (the current app's), "app:<key>", "add", "general", "about". */
 function go(page) {
   if (page === "add") { go("accounts"); openAdd(); return; }
+  if (page.startsWith("app:")) { currentApp = page.slice(4); page = "accounts"; }
   if (!document.getElementById("page-" + page)) page = "accounts";
   for (const s of document.querySelectorAll(".page")) s.classList.toggle("on", s.id === "page-" + page);
   for (const b of document.querySelectorAll(".drawer-i")) {
-    if (b.dataset.page === page) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    const here = b.dataset.app ? page === "accounts" && b.dataset.app === currentApp : b.dataset.page === page;
+    if (here) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
-  if (page !== "accounts") loadInfo();
+  if (page === "accounts") showApp(); else loadInfo();
   document.querySelector(".main").scrollTop = 0;
 }
-for (const b of document.querySelectorAll(".drawer-i")) b.addEventListener("click", () => go(b.dataset.page));
+for (const b of document.querySelectorAll(".drawer-i[data-page]")) b.addEventListener("click", () => go(b.dataset.page));
+
+/** The drawer's apps: each with its badge and how many accounts it has. */
+function renderApps() {
+  const nav = document.getElementById("apps-nav");
+  document.getElementById("apps-label").hidden = apps.length < 2;
+  nav.replaceChildren(...apps.map((x) => {
+    const n = allAccounts.filter((a) => a.app === x.key && !a.main).length;
+    const b = el("button", { class: "drawer-i sl" + (x.installed ? "" : " missing"), type: "button", "data-app": x.key,
+      title: x.installed ? x.name : `${x.name} isn't installed` },
+      appBadge(x), el("span", { class: "label-large" }, x.name), n ? el("span", { class: "count" }, String(n)) : null);
+    b.addEventListener("click", () => go("app:" + x.key));
+    return b;
+  }));
+  const onAccounts = document.getElementById("page-accounts").classList.contains("on");
+  for (const b of nav.children) if (onAccounts && b.dataset.app === currentApp) b.setAttribute("aria-current", "page");
+}
+
+/** The accounts page for the current app. */
+function showApp() {
+  const x = appOf();
+  document.getElementById("h-accounts").textContent = apps.length > 1 ? x.name : "Accounts";
+  document.getElementById("accounts-lede").textContent =
+    `Each account opens in its own ${x.name} window. Your default ${x.name} is never changed.`;
+  accounts = allAccounts.filter((a) => a.app === x.key);
+  renderList();
+}
 
 // ------------------------------------------------------------------ accounts list
 
 function primaryAction(a) {
   if (a.main) return btn("tonal", a.open ? "Show" : "Open", null, () => openIt(a));
   if (signing === a.id) return btn("text", "Stop waiting", null, () => invoke("cancel_sign_in"));
-  if (a.signin !== "in") return btn("filled", "Sign in", null, () => signIn(a));
+  if (a.signin === "out" || (a.signin !== "in" && appOf(a.app).watches_sign_in)) return btn("filled", "Sign in", null, () => signIn(a));
   return btn("tonal", a.open ? "Show" : "Open", null, () => openIt(a));
 }
 
-// The default Claude gets everything that leaves Claude's own folder alone. Sign-in is Claude's
-// own business there, and it can't be moved or removed: it *is* Claude.
+// A default window gets everything that leaves the app's own folder alone. Sign-in is the
+// app's own business there, and it can't be moved or removed: it *is* the app.
 function menuFor(a) {
   return [
     { icon: "edit", label: "Edit name and colour", run: () => openEdit(a) },
-    !a.main && a.signin === "in" && signing !== a.id && { icon: "refresh", label: "Sign in again", run: () => signIn(a) },
+    !a.main && a.signin === "in" && signing !== a.id && appOf(a.app).watches_sign_in && { icon: "refresh", label: "Sign in again", run: () => signIn(a) },
     a.pinned
       ? { icon: "pinned", label: "Pinned to taskbar", run: () => toast("To unpin it, right-click it on the taskbar and choose Unpin from taskbar.") }
       : { icon: "pin", label: "Pin to taskbar", run: () => pinIt(a) },
@@ -74,7 +112,7 @@ function renderList() {
       el("span", { class: "lead i", "aria-hidden": "true" }, ICON.add),
       el("div", { class: "text" },
         el("span", { class: "body-large" }, "Add a second account"),
-        el("span", { class: "body-medium variant" }, "Use two Claude accounts side by side, each in its own window")),
+        el("span", { class: "body-medium variant" }, `Use two ${appOf().name} accounts side by side, each in its own window`)),
       el("div", { class: "trail" }, btn("text", "Add account", null, () => openAdd()))));
   }
   list.replaceChildren(...items);
@@ -150,18 +188,18 @@ function field(label, value, help) {
   return { input, wrap, helpEl, error(msg) { wrap.classList.toggle("invalid", !!msg); helpEl.classList.toggle("error", !!msg); helpEl.textContent = msg || help || ""; } };
 }
 
-/** Colour choices. `withClaude` adds Claude's own coral first (only the default Claude has it). */
-function swatches(current, onPick, label, withClaude) {
+/** Colour choices. `ownApp` adds that app's own colour first (only a default window has it). */
+function swatches(current, onPick, label, ownApp) {
   const group = el("div", { class: "swatches", role: "radiogroup", "aria-label": label || "Colour" });
-  const choices = withClaude ? [{ name: "claude", hex: "#d97757" }, ...swatchList] : swatchList;
+  const choices = ownApp ? [{ name: "own", hex: ownApp.color }, ...swatchList] : swatchList;
   const draw = (cur) => {
     group.replaceChildren(...choices.map((s) => {
       const b = el("button", {
         class: "sw sl", type: "button", role: "radio", "aria-checked": String(s.name === cur),
-        "aria-label": s.name, title: s.name === "claude" ? "Claude's own" : s.name[0].toUpperCase() + s.name.slice(1),
+        "aria-label": s.name, title: s.name === "own" ? `${ownApp.name}'s own` : s.name[0].toUpperCase() + s.name.slice(1),
         onclick: () => { onPick(s.name); draw(s.name); },
       }, icon("check"));
-      b.style.background = s.name === "claude" ? "linear-gradient(135deg,#d97757,#b4532f)" : s.hex;
+      b.style.background = s.name === "own" ? ownGradient(s.hex) : s.hex;
       return b;
     }));
   };
@@ -169,26 +207,31 @@ function swatches(current, onPick, label, withClaude) {
   return group;
 }
 
+/** Names are unique across every app's accounts and default windows. */
 function nameProblem(v, exceptId) {
   if (!v) return "Give it a name";
-  if (v.toLowerCase() === "main") return "'Main' means Claude's default window; pick another name";
-  if (accounts.some((a) => a.id !== exceptId && a.name.toLowerCase() === v.toLowerCase())) return "You already have an account with that name";
+  if (v.toLowerCase() === "main") return "'Main' means an app's default window; pick another name";
+  if (allAccounts.some((a) => a.id !== exceptId && a.name.toLowerCase() === v.toLowerCase() && !(a.main && a.name === "Default")))
+    return "You already have an account with that name";
   return "";
 }
 
 // --- add
 
 function freeColour() {
-  return (swatchList.find((s) => !accounts.some((a) => a.color === s.name)) || swatchList[0] || {}).name;
+  return (swatchList.find((s) => !allAccounts.some((a) => a.color === s.name)) || swatchList[0] || {}).name;
 }
 
 function openAdd() {
   addFlow = null;
+  const x = appOf();
   let colour = freeColour();
   let shortcuts = true;
   showDialog((box) => {
     if (addFlow) { renderAddProgress(box); return; }
-    const f = field("Name (optional)", "", "Leave it empty to use the account's organisation, or your name");
+    // Apps that can say who signed in name new accounts themselves; for others, a name is needed.
+    const auto = x.key === "claude";
+    const f = field(auto ? "Name (optional)" : "Name", "", auto ? "Leave it empty to use the account's organisation, or your name" : "");
     const sc = el("input", { type: "checkbox" });
     sc.checked = shortcuts;
     sc.addEventListener("change", () => { shortcuts = sc.checked; });
@@ -196,20 +239,20 @@ function openAdd() {
     const form = el("form", { onsubmit: async (e) => {
       e.preventDefault();
       const v = f.input.value.trim();
-      const problem = v ? nameProblem(v) : "";
+      const problem = v || !auto ? nameProblem(v) : "";
       if (problem) { f.error(problem); f.input.focus(); return; }
       add.disabled = true;
       try {
-        const account = await invoke("add_account", { name: v || null, color: colour, shortcuts });
-        addFlow = { account, stage: "waiting" };
+        const account = await invoke("add_account", { appKey: x.key, name: v || null, color: colour, shortcuts });
+        addFlow = { account, stage: x.watches_sign_in ? "waiting" : "manual" };
         dlg?.render();
       } catch (err) {
         f.error(errText(err));
         add.disabled = false;
       }
     } },
-      el("h2", { class: "headline-small" }, "Add account"),
-      el("p", { class: "body-medium supporting" }, "It gets its own Claude window and colour. You sign in once, and it stays signed in."),
+      el("h2", { class: "headline-small" }, apps.length > 1 ? `Add a ${x.name} account` : "Add account"),
+      el("p", { class: "body-medium supporting" }, `It gets its own ${x.name} window and colour. You sign in once, and it stays signed in.`),
       f.wrap, f.helpEl,
       el("div", { class: "label-large section-label" }, "Colour"),
       swatches(colour, (c) => { colour = c; }, "Colour for the new account"),
@@ -249,15 +292,23 @@ function renderAddProgress(box) {
         btn("filled", "Try again", null, async () => { addFlow.stage = "waiting"; dlg?.render(); await invoke("sign_in_again", { id: a.id }); })));
     return;
   }
-  const passed = stage === "passed";
+  const x = appOf(a.app);
+  const steps = [step(1, `Its own ${x.name} window is open`, "done"),
+    ...x.sign_in_steps.map((t, i) => step(i + 2, t, stage === "passed" ? "done" : "now"))];
+  if (stage === "manual") {
+    // Tandem can't tell when this app has signed in: say what to do, and let them carry on.
+    box.append(
+      el("div", { class: "hero ok" }, icon("check"), el("h2", { class: "headline-small" }, `${label[0].toUpperCase() + label.slice(1)} is ready`)),
+      el("p", { class: "body-medium supporting" }, "Sign in, in its window. From then on it opens already signed in."),
+      el("ol", { class: "steps" }, ...steps),
+      el("div", { class: "actions" }, btn("text", "Show the window", null, () => invoke("open_account", { id: a.id })), btn("filled", "Done", null, closeDialog)));
+    return;
+  }
   box.append(
     el("div", { class: "hero" }, spinner(), el("h2", { class: "headline-small" }, `Signing in to ${label}`)),
     el("p", { class: "body-medium supporting" }, "Tandem is watching for it. Take your time."),
-    el("ol", { class: "steps" },
-      step(1, "Its own Claude window is open", "done"),
-      step(2, "In that window, click Continue with Google and choose the account", passed ? "done" : "now"),
-      step(3, "When your browser asks, click Open Claude. Tandem passes it to the right window", passed ? "done" : "now")),
-    el("p", { class: "tip body-small" }, "Signing in with email instead? On the browser page choose Log in with code, then type the code into the new window."),
+    el("ol", { class: "steps" }, ...steps),
+    x.key === "claude" ? el("p", { class: "tip body-small" }, "Signing in with email instead? On the browser page choose Log in with code, then type the code into the new window.") : null,
     el("div", { class: "actions" },
       btn("text", "Stop waiting", null, () => invoke("cancel_sign_in")),
       el("span", { class: "spacer" }),
@@ -269,7 +320,8 @@ function renderAddProgress(box) {
 function openEdit(a) {
   let colour = a.color;
   showDialog((box) => {
-    const f = field("Name", a.name, a.main ? "Shown in Tandem, on its shortcuts and its pin. Claude itself doesn't change." : "");
+    const x = appOf(a.app);
+    const f = field("Name", a.name, a.main ? `Shown in Tandem, on its shortcuts and its pin. ${x.name} itself doesn't change.` : "");
     const save = btn("filled", "Save", null, null, { type: "submit" });
     box.append(el("form", { onsubmit: async (e) => {
       e.preventDefault();
@@ -282,10 +334,10 @@ function openEdit(a) {
       if (ok && colour !== a.color) ok = (await attempt(() => invoke("set_account_color", { id: a.id, color: colour }))) !== undefined;
       if (ok) { closeDialog(); toast(a.shortcuts || a.pinned ? "Saved. Its icon and shortcuts are updated." : "Saved."); } else save.disabled = false;
     } },
-      el("h2", { class: "headline-small" }, a.main ? "Edit your default Claude" : "Edit account"),
+      el("h2", { class: "headline-small" }, a.main ? `Edit your default ${x.name}` : "Edit account"),
       f.wrap, f.helpEl,
       el("div", { class: "label-large section-label" }, "Colour"),
-      swatches(colour, (c) => { colour = c; }, `${a.name}'s colour`, a.main),
+      swatches(colour, (c) => { colour = c; }, `${a.name}'s colour`, a.main ? x : null),
       el("div", { class: "actions" }, btn("text", "Cancel", null, closeDialog), save)));
     f.input.addEventListener("input", () => f.error(""));
   });
@@ -303,13 +355,14 @@ async function pinIt(a) {
   else if (r === "unavailable") openPinByHand(a);
 }
 
-/** The default Claude's window now joins the new pin, so Claude's original one is just a launcher. */
+/** A default window now joins the new pin, so the app's original pin is just a launcher. */
 function openUnpinOriginal(a) {
+  const n = a.app_name;
   showDialog((box) => box.append(
     el("div", { class: "hero ok" }, icon("check"), el("h2", { class: "headline-small" }, `${a.name} is pinned`)),
-    el("p", { class: "body-medium supporting" }, "Its window now opens on this new pin. Claude's original pin would be a second button for the same window, so unpin it:"),
+    el("p", { class: "body-medium supporting" }, `Its window now opens on this new pin. ${n}'s original pin would be a second button for the same window, so unpin it:`),
     el("ol", { class: "steps" },
-      step(1, "Right-click Claude's original button on the taskbar", "now"),
+      step(1, `Right-click ${n}'s original button on the taskbar`, "now"),
       step(2, "Choose Unpin from taskbar", "now")),
     el("div", { class: "actions" }, btn("filled", "Done", null, closeDialog))));
 }
@@ -335,8 +388,8 @@ function openRemove(a) {
       box.append(
         el("h2", { class: "headline-small" }, `Quit ${a.name} first`),
         el("p", { class: "body-medium supporting" }, a.open
-          ? "Quit its Claude window (also from its tray icon), then remove it."
-          : "Its Claude is still running in the tray: right-click its tray icon and choose Quit, then remove it."),
+          ? `Quit its ${a.app_name} window (also from its tray icon), then remove it.`
+          : `Its ${a.app_name} is still running in the tray: right-click its tray icon and choose Quit, then remove it.`),
         el("div", { class: "actions" }, btn("text", "OK", null, closeDialog)));
       return;
     }
@@ -360,7 +413,9 @@ async function openIt(a) { await attempt(() => invoke("open_account", { id: a.id
 
 async function signIn(a) {
   const ok = await attempt(() => invoke("sign_in_again", { id: a.id }));
-  if (ok) toast(`In ${a.name}'s window, click Continue with Google, then Open Claude in your browser.`);
+  if (ok) toast(a.app === "claude"
+    ? `In ${a.name}'s window, click Continue with Google, then Open Claude in your browser.`
+    : `Sign in, in ${a.name}'s window.`);
 }
 
 async function makeShortcuts(a) {
@@ -379,7 +434,7 @@ async function loadInfo(showChecking) {
   if (showChecking) checks.replaceChildren(el("div", { class: "item check-i" }, el("span", { class: "lead" }, spinner(true)), el("span", { class: "text body-medium variant" }, "Checking…")));
   const info = await invoke("app_info").catch(() => null);
   if (!info) return;
-  document.getElementById("versions").textContent = `Version ${info.version}` + (info.claude ? ` · works with Claude ${info.claude}` : "");
+  document.getElementById("versions").textContent = `Version ${info.version}` + (info.apps.length ? ` · works with ${info.apps.join(", ")}` : "");
   document.getElementById("autostart").checked = info.autostart;
   showTraySetting(info.stay_in_tray);
   checks.replaceChildren(...info.checks.map((c) =>
@@ -420,12 +475,13 @@ document.getElementById("autostart").addEventListener("change", async (e) => {
 
 async function refresh() {
   const [list, cur] = await Promise.all([
-    invoke("list_accounts").catch((e) => { toast(errText(e), "bad"); return accounts; }),
+    invoke("list_accounts").catch((e) => { toast(errText(e), "bad"); return allAccounts; }),
     invoke("signing_in").catch(() => null),
   ]);
-  accounts = list;
+  allAccounts = list;
   signing = cur;
-  renderList();
+  renderApps();
+  showApp();
 }
 
 listen("accounts-changed", () => refresh());
@@ -451,6 +507,8 @@ setInterval(() => { if (!document.hidden) refresh(); }, 4000);
 
 (async () => {
   swatchList = await invoke("colors");
+  apps = await invoke("list_apps").catch(() => []);
+  currentApp = apps[0]?.key || "claude";
   await refresh();
   go(window.__TANDEM_PAGE || "accounts");
 })();

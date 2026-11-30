@@ -5,11 +5,12 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tandem::config::{self, Profile};
+use tandem::apps::{self, App, Install};
+use tandem::config::{self, Config, Profile};
 use tandem::identity::{self, Identity};
 use tandem::signin::{self, Outcome, Progress, SignIn};
-use tandem::{accounts, claude, launch, paths, taskbar};
-use tauri::menu::{Menu, MenuBuilder};
+use tandem::{accounts, launch, paths, taskbar};
+use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::{Effect, EffectsBuilder};
 use tauri::{
@@ -47,26 +48,62 @@ fn changed(app: &AppHandle) {
     refresh_tray_menu(app);
 }
 
-// ------------------------------------------------------------------ accounts as the pages see them
+// ------------------------------------------------------------------ apps and accounts as the pages see them
+
+#[derive(Serialize, Clone)]
+struct AppView {
+    key: &'static str,
+    name: &'static str,
+    /// Its own colour, for its default window's avatar.
+    color: &'static str,
+    installed: bool,
+    version: Option<String>,
+    /// Can Tandem tell when an account has signed in (from its log, links, or who's signed in)?
+    watches_sign_in: bool,
+    /// What to tell people while they sign in.
+    sign_in_steps: Vec<String>,
+}
+
+fn app_view(a: &dyn App) -> AppView {
+    let found = a.find().ok();
+    AppView {
+        key: a.key(),
+        name: a.name(),
+        color: a.color(),
+        installed: found.is_some(),
+        version: found.and_then(|i| i.version),
+        watches_sign_in: watches_sign_in(a),
+        sign_in_steps: a.sign_in_steps(),
+    }
+}
+
+fn watches_sign_in(a: &dyn App) -> bool {
+    a.link_scheme().is_some() || a.log_file(std::path::Path::new(".")).is_some()
+}
 
 #[derive(Serialize, Clone)]
 struct AccountView {
+    /// What commands take: an account's id, "main" (Claude's default window) or "<app>:main".
     id: String,
-    /// The account's name in Tandem ("Default" for Claude's own window).
+    /// The app it belongs to, and that app's name.
+    app: String,
+    app_name: String,
+    app_color: String,
+    /// The account's name in Tandem ("Default" for an app's own window).
     name: String,
-    /// What to show as its title: its name, or for the default window, who is signed in.
+    /// What to show as its title: its name, or for a default window, who is signed in.
     title: String,
     color: String,
     hex: String,
     main: bool,
     /// Its window is on screen.
     open: bool,
-    /// Its Claude is running, perhaps only in the tray.
+    /// The app is running for it, perhaps only in the tray.
     running: bool,
     /// "in", "out" or "unknown"
     signin: &'static str,
     since: Option<String>,
-    /// Who is signed in, as Claude recorded it.
+    /// Who is signed in, as the app recorded it.
     email: Option<String>,
     plan: Option<String>,
     org: Option<String>,
@@ -86,7 +123,7 @@ fn hex(rgb: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
 }
 
-fn who(id: Option<Identity>) -> (Option<String>, Option<String>, Option<String>) {
+fn who(id: Option<&Identity>) -> (Option<String>, Option<String>, Option<String>) {
     match id {
         Some(i) => {
             let org = i.is_organization().then(|| i.organization_name.clone()).flatten();
@@ -96,83 +133,70 @@ fn who(id: Option<Identity>) -> (Option<String>, Option<String>, Option<String>)
     }
 }
 
-fn view(p: &Profile) -> AccountView {
-    let s = accounts::status(p);
-    let (email, plan, org) = who(identity::for_profile(p));
-    AccountView {
-        id: p.id.clone(),
-        name: p.name.clone(),
-        title: p.name.clone(),
-        color: p.color.clone(),
-        hex: hex(config::color_rgb(&p.color).unwrap_or([150, 150, 150])),
-        main: false,
-        open: s.open,
-        running: s.running,
-        signin: match s.signin {
+fn view(p: &Profile, cfg: &Config) -> AccountView {
+    let app = apps::of(p).ok();
+    let app_name = app.map(|a| a.name()).unwrap_or("App").to_string();
+    let main = p.id == accounts::MAIN;
+    let me = accounts::who(p);
+    let (email, plan, org) = who(me.as_ref());
+    let (open, running, signin, since) = if main {
+        let (o, r) = app.map(accounts::main_state).unwrap_or_default();
+        (o, r, if email.is_some() { "in" } else { "unknown" }, None)
+    } else {
+        let s = accounts::status(p);
+        let signin = match s.signin {
             SignIn::SignedIn => "in",
             SignIn::SignedOut => "out",
-            // No log to go by (new, or logs cleared): if Claude recorded who signed in, they did.
+            // No log to go by (new, logs cleared, or an app without one): if the app recorded
+            // who signed in, they did.
             SignIn::Unknown if email.is_some() => "in",
             SignIn::Unknown => "unknown",
-        },
-        since: s.since,
+        };
+        (s.open, s.running, signin, s.since)
+    };
+    // A default window you named shows its name; otherwise who is signed in, with your
+    // initials the way the app shows them.
+    let named = !main || cfg.app(&p.app).default_name.is_some();
+    let title = if named {
+        p.name.clone()
+    } else {
+        email.clone().unwrap_or_else(|| app_name.clone())
+    };
+    let initials = match (&me, named) {
+        (Some(i), false) => identity::initials(&i.full_person()),
+        (None, false) => identity::initials(&app_name),
+        _ => identity::initials(&p.name),
+    };
+    let own = app.map(|a| a.color()).unwrap_or("#9a948d");
+    AccountView {
+        id: accounts::key_of(p),
+        app: p.app.clone(),
+        app_name,
+        app_color: own.into(),
+        name: p.name.clone(),
+        title,
+        color: p.color.clone(),
+        hex: config::color_rgb(&p.color).map(hex).unwrap_or_else(|| own.into()),
+        main,
+        open,
+        running,
+        signin,
+        since,
         email,
         plan,
         org,
         shortcuts: !accounts::existing_shortcuts(p).is_empty(),
         pinned: accounts::pinned_shortcut(p).is_some(),
-        initials: identity::initials(&p.name),
+        initials,
         folder: p.data_dir.display().to_string(),
-        managed: p.managed,
+        managed: !main && p.managed,
         auto_name: p.auto_name,
     }
 }
 
-/// Claude's coral, the default Claude's colour unless you pick another.
-const CLAUDE_HEX: &str = "#d97757";
-
 fn all_views() -> anyhow::Result<Vec<AccountView>> {
     let (cfg, _) = accounts::load()?;
-    let main = accounts::main_profile()?;
-    let me = identity::for_main();
-    // Named in Tandem: its name's initials. Otherwise yours, the way Claude shows them.
-    let initials = match (&cfg.main_name, &me) {
-        (Some(n), _) => identity::initials(n),
-        (None, Some(i)) => identity::initials(&i.full_person()),
-        (None, None) => "C".into(),
-    };
-    let (email, plan, org) = who(me);
-    let (main_open, main_running) = accounts::main_state();
-    let mut v = vec![AccountView {
-        id: main.id.clone(),
-        name: main.name.clone(),
-        // Its name if you gave it one; otherwise who is signed in.
-        title: cfg
-            .main_name
-            .clone()
-            .or_else(|| email.clone())
-            .unwrap_or_else(|| "Claude".into()),
-        hex: config::color_rgb(&main.color)
-            .map(hex)
-            .unwrap_or_else(|| CLAUDE_HEX.into()),
-        color: main.color.clone(),
-        main: true,
-        open: main_open,
-        running: main_running,
-        signin: if email.is_some() { "in" } else { "unknown" },
-        since: None,
-        email,
-        plan,
-        org,
-        shortcuts: !accounts::existing_shortcuts(&main).is_empty(),
-        pinned: accounts::pinned_shortcut(&main).is_some(),
-        initials,
-        folder: main.data_dir.display().to_string(),
-        managed: true,
-        auto_name: false,
-    }];
-    v.extend(cfg.profiles.iter().map(view));
-    Ok(v)
+    Ok(accounts::everything()?.iter().map(|p| view(p, &cfg)).collect())
 }
 
 // ------------------------------------------------------------------ signing in
@@ -199,9 +223,9 @@ fn emit_signin(app: &AppHandle, id: &str, stage: &'static str) {
     );
 }
 
-/// Watch for this account's Google sign-in in the background. Only one at a time.
+/// Watch for this account's sign-in in the background. Only one at a time.
 /// Once signed in, an account without a name is named after its organisation (or person).
-fn start_signin(app: &AppHandle, install: claude::Install, p: Profile) {
+fn start_signin(app: &AppHandle, a: &'static dyn App, install: Install, p: Profile) {
     let stop = Arc::new(AtomicBool::new(false));
     {
         let shared = app.state::<Shared>();
@@ -214,7 +238,7 @@ fn start_signin(app: &AppHandle, install: claude::Install, p: Profile) {
     let app = app.clone();
     std::thread::spawn(move || {
         emit_signin(&app, &p.id, "waiting");
-        let r = signin::wait_for_sign_in(&install.alias, &p, Duration::from_secs(15 * 60), &stop, |pr| match pr {
+        let r = signin::wait_for_sign_in(a, &install, &p, Duration::from_secs(15 * 60), &stop, |pr| match pr {
             Progress::LinkPassedOn => emit_signin(&app, &p.id, "passed"),
         });
         let stage = match r {
@@ -224,11 +248,11 @@ fn start_signin(app: &AppHandle, install: claude::Install, p: Profile) {
             Ok(Outcome::Stopped) => "stopped",
             Err(_) => "error",
         };
-        // Claude records who signed in a few seconds after the sign-in.
+        // Apps record who signed in a few seconds after the sign-in.
         let (mut name, mut email) = (None, None);
         if stage == "done"
-            && identity::wait_for(&p, Duration::from_secs(30)).is_some()
-            && let Ok(Some((named, who))) = accounts::name_from_identity(&install, &p.id)
+            && identity::wait_for(a, &p, Duration::from_secs(30)).is_some()
+            && let Ok(Some((named, who))) = accounts::name_from_identity(&p.id)
         {
             name = Some(named.name);
             email = Some(who.email_address);
@@ -253,33 +277,39 @@ fn start_signin(app: &AppHandle, install: claude::Install, p: Profile) {
     });
 }
 
-/// Open (or bring forward) an account. A signed-out account also gets its sign-in watched.
+/// Open (or bring forward) an account or a default window. A signed-out account also gets its
+/// sign-in watched, if its app lets Tandem tell.
 fn open_now(app: &AppHandle, id: &str) -> anyhow::Result<()> {
-    let install = claude::find()?;
-    if accounts::is_main(id) {
-        launch::open(&install.alias, None)?;
+    let mut p = accounts::find_any(id)?;
+    let a = apps::of(&p)?;
+    let install = a.find()?;
+    if p.id == accounts::MAIN {
+        launch::open(a, &install, None)?;
         // Pinned through Tandem: its window joins that pin.
-        let main = accounts::main_profile()?;
-        std::thread::spawn(move || accounts::tag_when_open(&main, Duration::from_secs(30)));
+        std::thread::spawn(move || accounts::tag_when_open(&p, Duration::from_secs(30)));
         return Ok(());
     }
-    let (cfg, _) = accounts::load()?;
-    let mut p = accounts::get(&cfg, id)?.clone();
-    if launch::find(Some(&p)).is_none() {
+    if launch::find(a, Some(&p)).is_none() {
         p = accounts::tidy_folder(&p); // closed: a good moment to give its folder its proper name
     }
-    let needs_signin = accounts::status(&p).signin != SignIn::SignedIn;
-    launch::open(&install.alias, Some(&p))?;
+    let needs_signin =
+        watches_sign_in(a) && accounts::status(&p).signin != SignIn::SignedIn && accounts::who(&p).is_none();
+    launch::open(a, &install, Some(&p))?;
     // Its own taskbar button as soon as its window shows (the watcher would get there too, later).
     let q = p.clone();
     std::thread::spawn(move || accounts::tag_when_open(&q, Duration::from_secs(30)));
     if needs_signin {
-        start_signin(app, install, p);
+        start_signin(app, a, install, p);
     }
     Ok(())
 }
 
 // ------------------------------------------------------------------ commands for the pages
+
+#[tauri::command]
+async fn list_apps() -> Res<Vec<AppView>> {
+    blocking(|| Ok(apps::all().into_iter().map(app_view).collect())).await
+}
 
 #[tauri::command]
 async fn list_accounts() -> Res<Vec<AccountView>> {
@@ -305,19 +335,29 @@ async fn tokio_sleep(ms: u64) {
 }
 
 #[tauri::command]
-async fn add_account(app: AppHandle, name: Option<String>, color: Option<String>, shortcuts: bool) -> Res<AccountView> {
-    let a = app.clone();
+async fn add_account(
+    app: AppHandle,
+    app_key: String,
+    name: Option<String>,
+    color: Option<String>,
+    shortcuts: bool,
+) -> Res<AccountView> {
+    let h = app.clone();
     let v = blocking(move || {
-        let install = claude::find()?;
-        let p = accounts::create(name.as_deref(), color.as_deref())?;
+        let a = apps::get(&app_key)?;
+        let install = a.find()?;
+        let p = accounts::create(a.key(), name.as_deref(), color.as_deref())?;
         if shortcuts {
-            let _ = accounts::make_shortcuts(&install, &p, true, true);
+            let _ = accounts::make_shortcuts(&p, true, true);
         } else {
-            accounts::make_icon(&install, &p);
+            accounts::make_icon(&p);
         }
-        launch::open(&install.alias, Some(&p))?;
-        start_signin(&a, install, p.clone());
-        Ok(view(&p))
+        launch::open(a, &install, Some(&p))?;
+        if watches_sign_in(a) {
+            start_signin(&h, a, install, p.clone());
+        }
+        let (cfg, _) = accounts::load()?;
+        Ok(view(&p, &cfg))
     })
     .await?;
     changed(&app);
@@ -326,13 +366,16 @@ async fn add_account(app: AppHandle, name: Option<String>, color: Option<String>
 
 #[tauri::command]
 async fn sign_in_again(app: AppHandle, id: String) -> Res<()> {
-    let a = app.clone();
+    let h = app.clone();
     blocking(move || {
-        let install = claude::find()?;
         let (cfg, _) = accounts::load()?;
         let p = accounts::get(&cfg, &id)?.clone();
-        launch::open(&install.alias, Some(&p))?;
-        start_signin(&a, install, p);
+        let a = apps::of(&p)?;
+        let install = a.find()?;
+        launch::open(a, &install, Some(&p))?;
+        if watches_sign_in(a) {
+            start_signin(&h, a, install, p);
+        }
         Ok(())
     })
     .await
@@ -357,14 +400,14 @@ fn cancel_sign_in(app: AppHandle) {
 
 #[tauri::command]
 async fn rename_account(app: AppHandle, id: String, name: String) -> Res<()> {
-    blocking(move || accounts::rename(&claude::find()?, &id, &name).map(|_| ())).await?;
+    blocking(move || accounts::rename(&id, &name).map(|_| ())).await?;
     changed(&app);
     Ok(())
 }
 
 #[tauri::command]
 async fn set_account_color(app: AppHandle, id: String, color: String) -> Res<()> {
-    blocking(move || accounts::set_color(&claude::find()?, &id, &color).map(|_| ())).await?;
+    blocking(move || accounts::set_color(&id, &color).map(|_| ())).await?;
     changed(&app);
     Ok(())
 }
@@ -374,7 +417,6 @@ async fn set_account_color(app: AppHandle, id: String, color: String) -> Res<()>
 #[tauri::command]
 async fn pin_account(app: AppHandle, id: String) -> Res<&'static str> {
     let outcome = blocking(move || {
-        let install = claude::find()?;
         let p = accounts::find_any(&id)?;
         if accounts::pinned_shortcut(&p).is_some() {
             return Ok("already");
@@ -384,22 +426,22 @@ async fn pin_account(app: AppHandle, id: String) -> Res<&'static str> {
         let desktop = accounts::existing_shortcuts(&p)
             .iter()
             .any(|l| l.parent().is_some_and(|d| paths::same_path(d, &desktop_dir)));
-        accounts::make_shortcuts(&install, &p, desktop, true)?;
+        accounts::make_shortcuts(&p, desktop, true)?;
         accounts::tag_open_windows();
         // The helper asks as the account's app, from the front, which we're in a position to allow.
         taskbar::request::let_others_come_forward();
         let out = std::process::Command::new(accounts::opener_exe()?)
-            .args(["--pin", &p.id])
+            .args(["--pin", &accounts::key_of(&p)])
             .output()?;
         Ok(match out.status.code().and_then(taskbar::PinOutcome::from_code) {
             Some(taskbar::PinOutcome::Pinned) => {
-                accounts::tag_now(&p); // the default Claude's window moves onto its new pin
+                accounts::tag_now(&p); // a default window moves onto its new pin
                 "pinned"
             }
             Some(taskbar::PinOutcome::AlreadyPinned) => "already",
             Some(taskbar::PinOutcome::NotPinned) => "declined",
             Some(taskbar::PinOutcome::Unavailable) => {
-                // To be pinned by hand, the window needs a button of its own (the default's too).
+                // To be pinned by hand, the window needs a button of its own (a default's too).
                 accounts::tag_now(&p);
                 "unavailable"
             }
@@ -413,12 +455,7 @@ async fn pin_account(app: AppHandle, id: String) -> Res<&'static str> {
 
 #[tauri::command]
 async fn make_shortcuts(app: AppHandle, id: String) -> Res<Vec<String>> {
-    let made = blocking(move || {
-        let install = claude::find()?;
-        let p = accounts::find_any(&id)?;
-        accounts::make_shortcuts(&install, &p, true, true)
-    })
-    .await?;
+    let made = blocking(move || accounts::make_shortcuts(&accounts::find_any(&id)?, true, true)).await?;
     changed(&app);
     Ok(made.iter().map(|p| p.display().to_string()).collect())
 }
@@ -440,12 +477,7 @@ async fn remove_account(app: AppHandle, id: String) -> Res<Vec<String>> {
 #[tauri::command]
 async fn show_folder(id: String) -> Res<()> {
     blocking(move || {
-        let dir = if id == "main" {
-            paths::main_data_dir()?
-        } else {
-            let (cfg, _) = accounts::load()?;
-            accounts::get(&cfg, &id)?.data_dir.clone()
-        };
+        let dir = accounts::find_any(&id)?.data_dir;
         std::process::Command::new("explorer.exe").arg(&dir).spawn()?;
         Ok(())
     })
@@ -485,7 +517,8 @@ struct CheckView {
 #[derive(Serialize)]
 struct AppInfo {
     version: &'static str,
-    claude: Option<String>,
+    /// "Claude 6.28899.6.0", one per installed app.
+    apps: Vec<String>,
     autostart: bool,
     stay_in_tray: bool,
     checks: Vec<CheckView>,
@@ -495,14 +528,23 @@ struct AppInfo {
 async fn app_info(app: AppHandle) -> Res<AppInfo> {
     let autostart = app.autolaunch().is_enabled().unwrap_or(false);
     blocking(move || {
-        let claude = claude::find().ok().and_then(|i| i.version().map(str::to_string));
+        let found = apps::all()
+            .into_iter()
+            .filter_map(|a| {
+                let i = a.find().ok()?;
+                Some(match i.version {
+                    Some(v) => format!("{} {v}", a.name()),
+                    None => a.name().to_string(),
+                })
+            })
+            .collect();
         let checks = accounts::checks()
             .into_iter()
             .map(|c| CheckView { ok: c.ok, text: c.text })
             .collect();
         Ok(AppInfo {
             version: env!("CARGO_PKG_VERSION"),
-            claude,
+            apps: found,
             autostart,
             stay_in_tray: accounts::stays_in_tray(),
             checks,
@@ -739,15 +781,31 @@ fn paint_title_bar(w: &WebviewWindow) {
 
 // ------------------------------------------------------------------ the tray icon
 
+/// Each app's default window and accounts. With more than one app, each app gets a heading.
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let main = accounts::load()
-        .ok()
-        .and_then(|(c, _)| c.main_name)
-        .or_else(|| identity::for_main().map(|i| i.email_address))
-        .unwrap_or_else(|| "Claude (default)".into());
-    let mut b = MenuBuilder::new(app).text("open:main", main);
-    if let Ok((cfg, _)) = accounts::load() {
-        for p in &cfg.profiles {
+    let mut b = MenuBuilder::new(app);
+    let cfg = accounts::load().map(|(c, _)| c).unwrap_or_default();
+    let shown: Vec<&'static dyn App> = apps::all()
+        .into_iter()
+        .filter(|a| a.key() == apps::DEFAULT || cfg.profiles.iter().any(|p| p.app == a.key()) || a.find().is_ok())
+        .collect();
+    for (k, a) in shown.iter().enumerate() {
+        if shown.len() > 1 {
+            if k > 0 {
+                b = b.separator();
+            }
+            let heading = MenuItemBuilder::with_id(format!("app:{}", a.key()), a.name())
+                .enabled(false)
+                .build(app)?;
+            b = b.item(&heading);
+        }
+        let main = cfg
+            .app(a.key())
+            .default_name
+            .or_else(|| a.default_identity().map(|i| i.email_address))
+            .unwrap_or_else(|| format!("{} (default)", a.name()));
+        b = b.text(format!("open:{}", accounts::main_key(*a)), main);
+        for p in cfg.profiles.iter().filter(|p| p.app == a.key()) {
             b = b.text(format!("open:{}", p.id), &p.name);
         }
     }
@@ -771,7 +829,7 @@ fn make_tray(app: &AppHandle) -> tauri::Result<()> {
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
-        .tooltip("Tandem: your Claude accounts")
+        .tooltip("Tandem: your accounts")
         .menu(&build_menu(app)?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
@@ -843,6 +901,7 @@ fn main() {
             signin: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
+            list_apps,
             list_accounts,
             open_account,
             add_account,
@@ -877,17 +936,17 @@ fn main() {
             // update or reinstall), and give closed accounts' folders their proper names.
             let h = handle.clone();
             std::thread::spawn(move || {
-                if let Ok(install) = claude::find() {
-                    accounts::repair_shortcuts(&install);
-                }
+                accounts::repair_shortcuts();
                 if let Ok((cfg, _)) = accounts::load() {
-                    for p in cfg.profiles.iter().filter(|p| launch::find(Some(p)).is_none()) {
-                        accounts::tidy_folder(p);
+                    for p in &cfg.profiles {
+                        if apps::of(p).is_ok_and(|a| launch::find(a, Some(p)).is_none()) {
+                            accounts::tidy_folder(p);
+                        }
                     }
                 }
                 changed(&h);
-                // From then on, keep each account's windows on its own taskbar button. Claude can
-                // make new windows (say, after it updates), so look every couple of seconds.
+                // From then on, keep each account's windows on its own taskbar button. Apps can
+                // make new windows (say, after they update), so look every couple of seconds.
                 loop {
                     accounts::tag_open_windows();
                     std::thread::sleep(Duration::from_secs(2));

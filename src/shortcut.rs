@@ -46,9 +46,14 @@ pub fn start_menu_dir() -> Result<PathBuf> {
     }
 }
 
+/// What an account's shortcut and pin are called: `Claude (Work)`.
+pub fn title(app_name: &str, display_name: &str) -> String {
+    format!("{app_name} ({})", display_name.trim())
+}
+
 /// The shortcut's file name for an account, e.g. `Claude (Work).lnk`.
-pub fn file_name(display_name: &str) -> String {
-    let clean: String = display_name
+pub fn file_name(app_name: &str, display_name: &str) -> String {
+    let clean: String = title(app_name, display_name)
         .chars()
         .map(|c| {
             if r#"\/:*?"<>|"#.contains(c) || c.is_control() {
@@ -58,7 +63,7 @@ pub fn file_name(display_name: &str) -> String {
             }
         })
         .collect();
-    format!("Claude ({}).lnk", clean.trim())
+    format!("{clean}.lnk")
 }
 
 /// Where the taskbar keeps its pinned shortcuts.
@@ -151,8 +156,9 @@ mod tests {
 
     #[test]
     fn names_are_safe_file_names() {
-        assert_eq!(file_name("Work"), "Claude (Work).lnk");
-        assert_eq!(file_name("A/B: C?"), "Claude (A-B- C-).lnk");
+        assert_eq!(file_name("Claude", "Work"), "Claude (Work).lnk");
+        assert_eq!(file_name("Claude", "A/B: C?"), "Claude (A-B- C-).lnk");
+        assert_eq!(file_name("Sample", " Home "), "Sample (Home).lnk");
     }
 
     #[test]

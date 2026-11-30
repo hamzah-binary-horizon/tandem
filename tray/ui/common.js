@@ -62,13 +62,26 @@ function initial(name) {
   return c ? c.toUpperCase() : "?";
 }
 
-/** The account's initials on its colour (the default Claude: your initials, like Claude shows them). */
+/** The account's initials on its colour (a default window: your initials, the way the app shows
+ *  them, on the app's own colour unless you picked one). */
 function avatar(a, small) {
   const text = a.initials || initial(a.title || a.name);
-  const claude = a.color === "claude";
-  const n = el("div", { class: "avatar" + (small ? " sm" : "") + (claude ? " on-claude" : "") + (text.length > 1 ? " two" : ""), "aria-hidden": "true" }, text);
-  n.style.background = claude ? "linear-gradient(135deg,#d97757,#b4532f)" : a.hex;
+  const own = a.color === "own";
+  const n = el("div", { class: "avatar" + (small ? " sm" : "") + (own ? " on-claude" : "") + (text.length > 1 ? " two" : ""), "aria-hidden": "true" }, text);
+  n.style.background = own ? ownGradient(a.hex) : a.hex;
   return n;
+}
+
+/** An app's own colour as a soft gradient (as Claude's coral avatar looks). */
+function ownGradient(hex) {
+  return `linear-gradient(135deg, ${hex}, color-mix(in srgb, ${hex} 72%, black))`;
+}
+
+/** A small square badge for an app: its first letter on its colour. */
+function appBadge(app) {
+  const b = el("span", { class: "app-badge", "aria-hidden": "true" }, (app.name || "?")[0]);
+  b.style.background = app.color;
+  return b;
 }
 
 /** "03:33" from "2026-11-29 03:33:49", or the date if it isn't today. */

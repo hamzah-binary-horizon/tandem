@@ -4,6 +4,15 @@ All notable changes to Tandem. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Changed
+- **Ready for more apps than Claude.** Tandem's core now works through an `App` interface, with Claude Desktop as the first app. Apps are listed in the settings window's drawer; with only Claude, the window looks as before. Nothing changes for your accounts: shortcuts and pins keep working.
+- **The settings file only grows.** Accounts now record their app, and other apps' default windows get their own sections. Everything older versions read stays where it was, so older and newer Tandems read the same file. (An older Tandem that saves drops what it doesn't know, such as which app an account belongs to.) If the format ever has to change in a way older versions can't read, the old file is first kept as `tandem.toml.v<n>.bak`.
+- **Accounts' folders** now live in `profiles\<app>\`. Existing ones move there the next time they're closed, keeping their id.
+
+### Added
+- `tools\check-app.ps1`: tries whether a desktop app can run as two accounts side by side, before it's added.
+- `tandem add --app` and `tandem adopt --app`; `tandem list` groups accounts by app.
+
 ## [0.1.0] - 2026-11-30
 
 First release.
