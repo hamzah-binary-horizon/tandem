@@ -269,6 +269,17 @@ try {
   results.push([false, "setup", e.message]);
   console.log(`  ✗ ${e.message}`);
   console.log(appLog.trim() ? `\nWhat Tandem printed:\n${appLog.trim()}` : "\nTandem printed nothing.");
+  // Is WebView2 there, and did it start for us (with the DevTools port)?
+  try {
+    console.log(execFileSync("powershell", ["-NoProfile", "-Command", `
+      $k = 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+      "WebView2 runtime: " + $(try { (Get-ItemProperty $k -ErrorAction Stop).pv } catch { 'not found' })
+      "Session: " + [Diagnostics.Process]::GetCurrentProcess().SessionId + ", interactive: " + [Environment]::UserInteractive
+      $w = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'"
+      "WebView2 processes: " + @($w).Count + ", with the DevTools port: " + @($w | Where-Object CommandLine -match 'remote-debugging-port').Count
+      $w | Select-Object -First 1 | ForEach-Object { "first: " + $_.CommandLine.Substring(0, [Math]::Min(400, $_.CommandLine.Length)) }
+    `], { encoding: "utf8" }));
+  } catch (e) { console.log(`(couldn't look: ${e.message})`); }
 } finally {
   s?.close();
   f?.close();
