@@ -9,7 +9,7 @@ Thanks for helping. Small, focused pull requests are easiest to review.
 - Visual Studio Build Tools with the "Desktop development with C++" workload:
   `winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`
 - Node.js 20+ for the UI tests and the installer
-- Claude Desktop, if you want to try things for real
+- Claude Desktop (the app Tandem supports today), if you want to try things for real
 
 ```powershell
 cargo run -p tandem-tray       # the app (quit your installed Tandem first, or it hands over to it)

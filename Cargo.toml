@@ -11,10 +11,10 @@ repository = "https://github.com/hamzah-binary-horizon/tandem"
 
 [package]
 name = "tandem"
-description = "Run several Claude Desktop accounts side by side on Windows"
+description = "Run several accounts of a desktop app side by side on Windows, starting with Claude Desktop"
 default-run = "tandem"
 readme = "README.md"
-keywords = ["claude", "windows", "accounts", "launcher"]
+keywords = ["accounts", "profiles", "windows", "launcher", "claude"]
 categories = ["command-line-utilities"]
 version.workspace = true
 edition.workspace = true

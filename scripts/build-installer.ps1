@@ -42,11 +42,11 @@ try {
     # download's checksum itself; the full list of changes is in the changelog.)
     $repo = ($meta.packages | Where-Object name -eq 'tandem').repository
     @"
-**Tandem $version**: run several Claude Desktop accounts side by side on Windows.
+**Tandem $version**: run several accounts of a desktop app side by side on Windows. Works with Claude Desktop.
 
 **Download ``Tandem-$version-setup.exe`` below** and run it. No admin needed.
 If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the installer isn't code-signed yet).
-Needs [Claude Desktop](https://claude.ai/download).
+For Claude, you need [Claude Desktop](https://claude.ai/download) installed.
 
 [What's new]($repo/blob/v$version/CHANGELOG.md)
 "@ | Set-Content (Join-Path $dist 'RELEASE_NOTES.md') -Encoding utf8

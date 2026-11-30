@@ -19,8 +19,8 @@
     "publisher": "Tandem contributors",
     "copyright": "MIT License",
     "category": "Productivity",
-    "shortDescription": "Run several Claude Desktop accounts side by side",
-    "longDescription": "Tandem gives each of your Claude accounts its own Claude Desktop window, with one-click switching from the tray.",
+    "shortDescription": "Run several accounts of a desktop app side by side",
+    "longDescription": "Tandem gives each of your accounts of a desktop app (Claude Desktop, to start with) its own window and taskbar button, with one-click switching from the tray.",
     "windows": {
       "nsis": {
         "installMode": "currentUser",
