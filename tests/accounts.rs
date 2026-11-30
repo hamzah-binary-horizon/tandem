@@ -78,7 +78,19 @@ fn account_life_cycle() {
         fresh,
         "no folder renames before it has a real name"
     );
+    // Claude Code first copies another account's file in, before the real one lands: not yet.
     std::fs::write(fresh.config_dir.join(".claude.json"), TEAM_JSON).unwrap();
+    std::fs::write(
+        fresh.data_dir.join("config.json"),
+        r#"{"lastKnownAccountUuid":"someone-else"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        accounts::name_from_identity(&install, &fresh.id).unwrap(),
+        None,
+        "the file doesn't match who signed in to the window"
+    );
+    std::fs::write(fresh.data_dir.join("config.json"), r#"{"lastKnownAccountUuid":"u1"}"#).unwrap();
     let (named, who) = accounts::name_from_identity(&install, &fresh.id).unwrap().unwrap();
     assert_eq!(named.name, "Example Industries Inc.");
     assert!(!named.auto_name);

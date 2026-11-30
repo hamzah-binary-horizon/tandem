@@ -122,8 +122,31 @@ pub fn parse(text: &str) -> Option<Identity> {
     (!id.email_address.is_empty()).then_some(id)
 }
 
+/// Who is signed in to an account. When a new account first starts, Claude Code copies the
+/// default account's `.claude.json` into its folder, and only rewrites it with the account that
+/// signed in a few seconds later. So the file counts only once it names the account Claude
+/// recorded as signed in to that window, or (without such a record) isn't the default's copy.
 pub fn for_profile(p: &Profile) -> Option<Identity> {
-    read(&p.config_dir.join(".claude.json"))
+    let id = read(&p.config_dir.join(".claude.json"))?;
+    let last = last_known_account(&p.data_dir);
+    trusted(&id, last.as_deref(), main_uuid().as_deref()).then_some(id)
+}
+
+/// See `for_profile`.
+pub fn trusted(id: &Identity, last_known: Option<&str>, main_uuid: Option<&str>) -> bool {
+    match last_known {
+        Some(u) => u == id.account_uuid,
+        None => main_uuid != Some(id.account_uuid.as_str()),
+    }
+}
+
+/// The account in the default Claude Code file (whatever it is), to spot copies of it.
+fn main_uuid() -> Option<String> {
+    let f = match std::env::var_os("TANDEM_MAIN_CLAUDE_JSON") {
+        Some(f) => PathBuf::from(f),
+        None => PathBuf::from(std::env::var_os("USERPROFILE")?).join(".claude.json"),
+    };
+    read(&f).map(|i| i.account_uuid).filter(|u| !u.is_empty())
 }
 
 /// The main account. Its Claude Code file is shared with the `claude` command, which may be signed
@@ -200,6 +223,21 @@ mod tests {
             "empty display name falls back to full name"
         );
         assert_eq!(id.plan().as_deref(), Some("Pro"));
+    }
+
+    #[test]
+    fn a_copy_of_the_default_account_is_not_trusted() {
+        let team = parse(TEAM).unwrap(); // u1
+        // Claude says u1 signed in to this window: trust it; someone else: don't.
+        assert!(trusted(&team, Some("u1"), Some("u2")));
+        assert!(
+            !trusted(&team, Some("u9"), Some("u2")),
+            "a file that isn't the window's account yet"
+        );
+        // No record yet: anything but a copy of the default account's file.
+        assert!(trusted(&team, None, Some("u2")));
+        assert!(!trusted(&team, None, Some("u1")), "the default account's copied file");
+        assert!(trusted(&team, None, None));
     }
 
     #[test]
