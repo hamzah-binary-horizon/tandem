@@ -1,0 +1,151 @@
+/* The settings window, Material 3: navigation drawer, list groups, menus and dialogs. */
+
+html, body { height: 100%; background: var(--surface); }
+
+.app { display: grid; grid-template-columns: 240px 1fr; height: 100vh; }
+
+/* ------------------------------------------------------------ navigation drawer */
+.drawer { padding: 12px; display: flex; flex-direction: column; gap: 0; }
+.drawer-i {
+  height: 56px; padding: 0 24px 0 16px; border: 0; border-radius: var(--shape-full);
+  display: flex; align-items: center; gap: 12px; text-align: left;
+  background: transparent; color: var(--on-surface-variant);
+}
+.drawer-i .i { font-size: 20px; width: 24px; text-align: center; }
+.drawer-i[aria-current="page"] { background: var(--secondary-container); color: var(--on-secondary-container); }
+
+/* ------------------------------------------------------------ pages */
+.main { overflow: auto; padding: 24px 32px 48px 16px; }
+.page { display: none; max-width: 720px; }
+.page.on { display: block; animation: enter .3s var(--ease-decel); }
+@keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .page.on { animation: none; } }
+
+.page-h { display: flex; align-items: flex-end; gap: 24px; margin: 8px 0 24px; }
+.page-h > div { flex: 1; }
+.page-h p { margin-top: 4px; max-width: 56ch; }
+.about-h { align-items: center; gap: 16px; }
+
+.group-h { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px 16px; min-height: 40px; }
+.group-h h2 { color: var(--primary); }
+
+/* ------------------------------------------------------------ list groups (M3 lists with gaps) */
+.group { display: flex; flex-direction: column; gap: 2px; }
+.item {
+  background: var(--surface-container);
+  border-radius: var(--shape-xs);
+  min-height: 72px; padding: 12px 16px 12px 16px;
+  display: flex; align-items: center; gap: 16px;
+}
+.group > .item:first-child { border-top-left-radius: var(--shape-l); border-top-right-radius: var(--shape-l); }
+.group > .item:last-child { border-bottom-left-radius: var(--shape-l); border-bottom-right-radius: var(--shape-l); }
+.item .lead { width: 40px; text-align: center; color: var(--on-surface-variant); font-size: 20px; flex: none; }
+.item .text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.item .text .body-large { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .trail { display: flex; align-items: center; gap: 8px; flex: none; }
+.item .status { margin-top: 2px; }
+label.item { cursor: default; }
+
+.check-i { min-height: 52px; padding-top: 8px; padding-bottom: 8px; }
+.check-i .lead { font-size: 16px; }
+.check-i .lead.ok { color: var(--success); }
+.check-i .lead.no { color: var(--error); }
+
+.note { display: flex; gap: 8px; align-items: center; margin: 16px 0 0 16px; }
+
+/* ------------------------------------------------------------ switch */
+.switch { position: relative; display: inline-flex; flex: none; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; }
+.switch .track {
+  width: 52px; height: 32px; border-radius: var(--shape-full);
+  border: 2px solid var(--outline); background: var(--surface-container-highest);
+  display: flex; align-items: center; padding: 0 4px; transition: background .2s var(--ease), border-color .2s;
+}
+.switch .handle {
+  width: 16px; height: 16px; border-radius: 50%; background: var(--outline);
+  display: grid; place-items: center; transition: all .25s var(--ease-decel);
+}
+.switch .handle .i { font-size: 12px; opacity: 0; color: var(--on-primary-container); }
+.switch input:checked + .track { background: var(--primary); border-color: var(--primary); }
+.switch input:checked + .track .handle { width: 24px; height: 24px; background: var(--on-primary); transform: translateX(18px); }
+.switch input:checked + .track .handle .i { opacity: 1; }
+.switch:hover .handle { box-shadow: 0 0 0 8px color-mix(in srgb, var(--on-surface) 8%, transparent); }
+.switch input:focus-visible + .track { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+/* ------------------------------------------------------------ menu */
+.menu {
+  position: fixed; z-index: 30; min-width: 220px; max-width: 320px; padding: 8px 0;
+  background: var(--surface-container); border-radius: var(--shape-xs); box-shadow: var(--shadow-3);
+  transform-origin: top right; animation: menu-in .18s var(--ease-decel);
+}
+@keyframes menu-in { from { opacity: 0; transform: scaleY(.8); } to { opacity: 1; transform: none; } }
+.menu-i {
+  width: 100%; height: 48px; padding: 0 16px 0 12px; border: 0; background: transparent;
+  display: flex; align-items: center; gap: 12px; text-align: left; color: var(--on-surface);
+  font: 400 14px/20px var(--font); letter-spacing: .25px;
+}
+.menu-i .i { width: 24px; text-align: center; color: var(--on-surface-variant); }
+.menu-i.danger, .menu-i.danger .i { color: var(--error); }
+.menu hr { border: 0; height: 1px; background: var(--outline-variant); margin: 8px 0; }
+
+/* ------------------------------------------------------------ dialog */
+.scrim {
+  position: fixed; inset: 0; z-index: 40; background: var(--scrim);
+  display: grid; place-items: center; animation: fade .2s var(--ease);
+}
+@keyframes fade { from { opacity: 0; } }
+.dialog {
+  width: min(560px, calc(100vw - 48px)); min-width: 312px; max-height: calc(100vh - 48px); overflow: auto;
+  background: var(--surface-container-high); border-radius: var(--shape-xl); padding: 24px;
+  box-shadow: var(--shadow-3); animation: dialog-in .3s var(--ease-decel);
+}
+@keyframes dialog-in { from { opacity: 0; transform: translateY(-16px) scale(.98); } to { opacity: 1; transform: none; } }
+.dialog .headline-small { margin-bottom: 16px; }
+.dialog .supporting { color: var(--on-surface-variant); margin-bottom: 24px; }
+.dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+.dialog .actions .spacer { flex: 1; }
+.dialog .section-label { color: var(--on-surface-variant); margin: 24px 0 12px; }
+.dialog .hero { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+.dialog .hero .i { font-size: 24px; }
+.dialog .hero.ok .i { color: var(--success); }
+.dialog .hero.bad .i { color: var(--error); }
+
+/* M3 outlined text field */
+.field { position: relative; display: block; margin-top: 8px; }
+.field input {
+  width: 100%; height: 56px; padding: 16px; border-radius: var(--shape-xs);
+  border: 1px solid var(--outline); background: transparent; color: var(--on-surface);
+  font: 400 16px/24px var(--font); letter-spacing: .5px; outline: none;
+}
+.field input:hover { border-color: var(--on-surface); }
+.field input:focus { border: 2px solid var(--primary); padding: 15px; }
+.field > span {
+  position: absolute; left: 12px; top: 16px; padding: 0 4px; pointer-events: none;
+  font: 400 16px/24px var(--font); color: var(--on-surface-variant);
+  background: var(--surface-container-high); transition: all .15s var(--ease);
+}
+.field input:focus + span, .field input:not(:placeholder-shown) + span {
+  top: -8px; font: 400 12px/16px var(--font); letter-spacing: .4px;
+}
+.field input:focus + span { color: var(--primary); }
+.field.invalid input { border-color: var(--error); }
+.field.invalid > span { color: var(--error); }
+.field-help { padding: 4px 16px 0; color: var(--on-surface-variant); min-height: 20px; }
+.field-help:empty { min-height: 0; padding: 0; }
+.field-help.error { color: var(--error); }
+
+.checkbox { display: flex; align-items: center; gap: 12px; margin-top: 16px; min-height: 40px; }
+.checkbox input { width: 18px; height: 18px; margin: 11px 4px 11px 3px; accent-color: var(--primary); }
+
+/* Sign-in steps */
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.step { display: flex; gap: 16px; align-items: flex-start; }
+.step .n {
+  width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  border: 2px solid var(--outline); color: var(--on-surface-variant); font: 500 12px/1 var(--font);
+}
+.step.now .n { border-color: var(--primary); color: var(--primary); }
+.step.done .n { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.step.done .n .i { font-size: 12px; }
+.step .t { padding-top: 2px; }
+.tip { margin-top: 24px; padding: 12px 16px; border-radius: var(--shape-m); background: var(--surface-container-highest); color: var(--on-surface-variant); }

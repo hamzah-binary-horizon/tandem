@@ -1,0 +1,390 @@
+// Tandem's settings window (Material 3): accounts list with menus and dialogs, general, about.
+"use strict";
+
+let accounts = [];
+let swatchList = [];
+let signing = null;   // id of the account whose sign-in Tandem is watching
+let addFlow = null;   // { account, stage } while the Add dialog shows sign-in progress
+let menu = null;      // the open menu, if any
+let dlg = null;       // { scrim, box, render } for the open dialog, if any
+
+document.getElementById("about-mark").append(mark(56));
+document.getElementById("add-slot").append(btn("filled", "Add account", "add", () => openAdd()));
+document.getElementById("recheck-slot").append(btn("text", "Check again", "refresh", () => loadInfo(true)));
+
+// ------------------------------------------------------------------ navigation
+
+function go(page) {
+  if (page === "add") { go("accounts"); openAdd(); return; }
+  if (!document.getElementById("page-" + page)) page = "accounts";
+  for (const s of document.querySelectorAll(".page")) s.classList.toggle("on", s.id === "page-" + page);
+  for (const b of document.querySelectorAll(".drawer-i")) {
+    if (b.dataset.page === page) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  }
+  if (page !== "accounts") loadInfo();
+  document.querySelector(".main").scrollTop = 0;
+}
+for (const b of document.querySelectorAll(".drawer-i")) b.addEventListener("click", () => go(b.dataset.page));
+
+// ------------------------------------------------------------------ accounts list
+
+function primaryAction(a) {
+  if (a.main) return btn("tonal", a.open ? "Show" : "Open", null, () => openIt(a));
+  if (signing === a.id) return btn("text", "Stop waiting", null, () => invoke("cancel_sign_in"));
+  if (a.signin !== "in") return btn("filled", "Sign in", null, () => signIn(a));
+  return btn("tonal", a.open ? "Show" : "Open", null, () => openIt(a));
+}
+
+function menuFor(a) {
+  if (a.main) return [{ icon: "folder", label: "Show folder", run: () => invoke("show_folder", { id: "main" }) }];
+  return [
+    { icon: "edit", label: "Edit name and colour", run: () => openEdit(a) },
+    a.signin === "in" && signing !== a.id && { icon: "refresh", label: "Sign in again", run: () => signIn(a) },
+    { icon: "link", label: a.shortcuts ? "Make shortcuts again" : "Add Desktop and Start shortcuts", run: () => makeShortcuts(a) },
+    { icon: "folder", label: "Show folder", run: () => invoke("show_folder", { id: a.id }) },
+    !a.managed && { icon: "move", label: "Move into Tandem's folder", run: () => moveIt(a) },
+    "-",
+    { icon: "trash", label: "Remove account", danger: true, run: () => openRemove(a) },
+  ].filter(Boolean);
+}
+
+function accountItem(a) {
+  const name = a.title;
+  return el("div", { class: "item", role: "listitem", "data-id": a.id },
+    avatar(a),
+    el("div", { class: "text" },
+      el("span", { class: "body-large", title: name }, name),
+      el("span", { class: "body-medium variant status" }, statusDot(a, signing), stateLine(a, signing))),
+    el("div", { class: "trail" },
+      primaryAction(a),
+      iconBtn("more", `More options for ${name}`, (e) => showMenu(e.currentTarget, menuFor(a)), { "aria-haspopup": "menu" })),
+  );
+}
+
+function renderList() {
+  if (menu) return; // don't pull the list out from under an open menu
+  const list = document.getElementById("list");
+  const items = accounts.map(accountItem);
+  if (accounts.length <= 1) {
+    items.push(el("div", { class: "item" },
+      el("span", { class: "lead i", "aria-hidden": "true" }, ICON.add),
+      el("div", { class: "text" },
+        el("span", { class: "body-large" }, "Add a second account"),
+        el("span", { class: "body-medium variant" }, "Use two Claude accounts side by side, each in its own window")),
+      el("div", { class: "trail" }, btn("text", "Add account", null, () => openAdd()))));
+  }
+  list.replaceChildren(...items);
+}
+
+// ------------------------------------------------------------------ menu
+
+function closeMenu() {
+  if (menu) { menu.remove(); menu = null; }
+}
+
+function showMenu(anchor, items) {
+  closeMenu();
+  const m = el("div", { class: "menu", role: "menu" },
+    items.map((it) => it === "-" ? el("hr", { role: "separator" }) :
+      el("button", { class: "menu-i sl" + (it.danger ? " danger" : ""), role: "menuitem", type: "button",
+        onclick: () => { closeMenu(); it.run(); } }, icon(it.icon), it.label)));
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect();
+  let top = r.bottom + 4;
+  if (top + m.offsetHeight > innerHeight - 8) { top = Math.max(8, r.top - m.offsetHeight - 4); m.style.transformOrigin = "bottom right"; }
+  m.style.left = Math.max(8, r.right - m.offsetWidth) + "px";
+  m.style.top = top + "px";
+  menu = m;
+  m.querySelector(".menu-i")?.focus();
+  m.addEventListener("keydown", (e) => {
+    const all = [...m.querySelectorAll(".menu-i")];
+    const i = all.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); (all[i + 1] || all[0]).focus(); }
+    if (e.key === "ArrowUp") { e.preventDefault(); (all[i - 1] || all[all.length - 1]).focus(); }
+    if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); closeMenu(); anchor.focus(); }
+  });
+}
+document.addEventListener("pointerdown", (e) => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
+window.addEventListener("blur", closeMenu);
+
+// ------------------------------------------------------------------ dialogs
+
+function closeDialog() {
+  if (!dlg) return;
+  dlg.scrim.remove();
+  const after = dlg.onClose;
+  dlg = null;
+  after?.();
+  refresh();
+}
+
+/** Open a dialog. `render(box)` fills it; call `dlg.render()` again to redraw. */
+function showDialog(render, onClose) {
+  closeMenu();
+  closeDialog();
+  const box = el("div", { class: "dialog", role: "dialog", "aria-modal": "true" });
+  const scrim = el("div", { class: "scrim", onpointerdown: (e) => { if (e.target === scrim) closeDialog(); } }, box);
+  dlg = { scrim, box, onClose, render: () => { box.replaceChildren(); render(box); focusFirst(box); } };
+  document.body.append(scrim);
+  dlg.render();
+}
+
+function focusFirst(box) {
+  const f = box.querySelector("input[type=text]") || box.querySelector(".actions .btn.filled") || box.querySelector(".actions .btn");
+  setTimeout(() => f?.focus(), 30);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && dlg && !menu) closeDialog();
+});
+
+function field(label, value, help) {
+  const input = el("input", { type: "text", placeholder: " ", maxlength: "48", autocomplete: "off", spellcheck: "false" });
+  input.value = value || "";
+  const wrap = el("label", { class: "field" }, input, el("span", {}, label));
+  const helpEl = el("div", { class: "field-help body-small" }, help || "");
+  return { input, wrap, helpEl, error(msg) { wrap.classList.toggle("invalid", !!msg); helpEl.classList.toggle("error", !!msg); helpEl.textContent = msg || help || ""; } };
+}
+
+function swatches(current, onPick, label) {
+  const group = el("div", { class: "swatches", role: "radiogroup", "aria-label": label || "Colour" });
+  const draw = (cur) => {
+    group.replaceChildren(...swatchList.map((s) => {
+      const b = el("button", {
+        class: "sw sl", type: "button", role: "radio", "aria-checked": String(s.name === cur),
+        "aria-label": s.name, title: s.name[0].toUpperCase() + s.name.slice(1),
+        onclick: () => { onPick(s.name); draw(s.name); },
+      }, icon("check"));
+      b.style.background = s.hex;
+      return b;
+    }));
+  };
+  draw(current);
+  return group;
+}
+
+function nameProblem(v, exceptId) {
+  if (!v) return "Give it a name";
+  if (v.toLowerCase() === "main") return "'Main' means Claude's default window; pick another name";
+  if (accounts.some((a) => !a.main && a.id !== exceptId && a.name.toLowerCase() === v.toLowerCase())) return "You already have an account with that name";
+  return "";
+}
+
+// --- add
+
+function freeColour() {
+  return (swatchList.find((s) => !accounts.some((a) => a.color === s.name)) || swatchList[0] || {}).name;
+}
+
+function openAdd() {
+  addFlow = null;
+  let colour = freeColour();
+  let shortcuts = true;
+  showDialog((box) => {
+    if (addFlow) { renderAddProgress(box); return; }
+    const f = field("Name (optional)", "", "Leave it empty to use the account's organisation, or your name");
+    const sc = el("input", { type: "checkbox" });
+    sc.checked = shortcuts;
+    sc.addEventListener("change", () => { shortcuts = sc.checked; });
+    const add = btn("filled", "Add account", null, null, { type: "submit" });
+    const form = el("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      const v = f.input.value.trim();
+      const problem = v ? nameProblem(v) : "";
+      if (problem) { f.error(problem); f.input.focus(); return; }
+      add.disabled = true;
+      try {
+        const account = await invoke("add_account", { name: v || null, color: colour, shortcuts });
+        addFlow = { account, stage: "waiting" };
+        dlg?.render();
+      } catch (err) {
+        f.error(errText(err));
+        add.disabled = false;
+      }
+    } },
+      el("h2", { class: "headline-small" }, "Add account"),
+      el("p", { class: "body-medium supporting" }, "It gets its own Claude window and colour. You sign in once, and it stays signed in."),
+      f.wrap, f.helpEl,
+      el("div", { class: "label-large section-label" }, "Colour"),
+      swatches(colour, (c) => { colour = c; }, "Colour for the new account"),
+      el("label", { class: "checkbox body-medium" }, sc, "Add shortcuts to the Desktop and Start"),
+      el("div", { class: "actions" }, btn("text", "Cancel", null, closeDialog), add));
+    f.input.addEventListener("input", () => f.error(""));
+    box.append(form);
+  }, () => { addFlow = null; });
+}
+
+function step(n, text, state) {
+  return el("li", { class: "step " + state },
+    el("span", { class: "n" }, state === "done" ? icon("check") : String(n)),
+    el("span", { class: "t body-medium" }, text));
+}
+
+function renderAddProgress(box) {
+  const { account: a, stage } = addFlow;
+  const label = a.auto_name ? "your new account" : a.name;
+  if (stage === "done") {
+    box.append(
+      el("div", { class: "hero ok" }, icon("check"), el("h2", { class: "headline-small" }, `${a.name} is signed in`)),
+      addFlow.email ? el("p", { class: "body-large" }, addFlow.email) : null,
+      el("p", { class: "body-medium supporting" }, (addFlow.named ? "Tandem named it after the account; change that any time from its ⋯ menu. " : "") +
+        "From now on it opens already signed in."),
+      el("div", { class: "actions" }, btn("text", "Done", null, closeDialog), btn("filled", `Show ${a.name}`, null, () => { openIt(a); closeDialog(); })));
+    return;
+  }
+  if (["timeout", "closed", "stopped", "error"].includes(stage)) {
+    const why = stage === "closed" ? "Its window was closed before signing in."
+      : stage === "stopped" ? "Stopped waiting for the sign-in."
+      : "Tandem didn't see a sign-in.";
+    box.append(
+      el("div", { class: "hero bad" }, icon("error"), el("h2", { class: "headline-small" }, a.auto_name ? "Not signed in yet" : `${a.name} isn't signed in yet`)),
+      el("p", { class: "body-medium supporting" }, `${why} The account is saved, so you can sign in any time.`),
+      el("div", { class: "actions" }, btn("text", "Later", null, closeDialog),
+        btn("filled", "Try again", null, async () => { addFlow.stage = "waiting"; dlg?.render(); await invoke("sign_in_again", { id: a.id }); })));
+    return;
+  }
+  const passed = stage === "passed";
+  box.append(
+    el("div", { class: "hero" }, spinner(), el("h2", { class: "headline-small" }, `Signing in to ${label}`)),
+    el("p", { class: "body-medium supporting" }, "Tandem is watching for it. Take your time."),
+    el("ol", { class: "steps" },
+      step(1, "Its own Claude window is open", "done"),
+      step(2, "In that window, click Continue with Google and choose the account", passed ? "done" : "now"),
+      step(3, "When your browser asks, click Open Claude. Tandem passes it to the right window", passed ? "done" : "now")),
+    el("p", { class: "tip body-small" }, "Signing in with email instead? On the browser page choose Log in with code, then type the code into the new window."),
+    el("div", { class: "actions" },
+      btn("text", "Stop waiting", null, () => invoke("cancel_sign_in")),
+      el("span", { class: "spacer" }),
+      btn("tonal", "Show the window", null, () => invoke("open_account", { id: a.id }))));
+}
+
+// --- edit
+
+function openEdit(a) {
+  let colour = a.color;
+  showDialog((box) => {
+    const f = field("Name", a.name);
+    const save = btn("filled", "Save", null, null, { type: "submit" });
+    box.append(el("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      const v = f.input.value.trim();
+      const problem = nameProblem(v, a.id);
+      if (problem) { f.error(problem); return; }
+      save.disabled = true;
+      let ok = true;
+      if (v !== a.name) ok = (await attempt(() => invoke("rename_account", { id: a.id, name: v }))) !== undefined;
+      if (ok && colour !== a.color) ok = (await attempt(() => invoke("set_account_color", { id: a.id, color: colour }))) !== undefined;
+      if (ok) { closeDialog(); toast("Saved. Its icon and shortcuts are updated."); } else save.disabled = false;
+    } },
+      el("h2", { class: "headline-small" }, "Edit account"),
+      f.wrap, f.helpEl,
+      el("div", { class: "label-large section-label" }, "Colour"),
+      swatches(colour, (c) => { colour = c; }, `${a.name}'s colour`),
+      el("div", { class: "actions" }, btn("text", "Cancel", null, closeDialog), save)));
+    f.input.addEventListener("input", () => f.error(""));
+  });
+}
+
+// --- remove
+
+function openRemove(a) {
+  showDialog((box) => {
+    if (a.open) {
+      box.append(
+        el("h2", { class: "headline-small" }, `Close ${a.name} first`),
+        el("p", { class: "body-medium supporting" }, "Quit its Claude window (also from its tray icon), then remove it."),
+        el("div", { class: "actions" }, btn("text", "OK", null, closeDialog)));
+      return;
+    }
+    const remove = btn("text danger", "Remove", null, async () => {
+      remove.disabled = true;
+      const r = await attempt(() => invoke("remove_account", { id: a.id }));
+      closeDialog();
+      if (r) toast(`Removed ${a.name}. Its folder is in the Recycle Bin.`);
+    });
+    box.append(
+      el("h2", { class: "headline-small" }, `Remove ${a.name}?`),
+      el("p", { class: "body-medium supporting" }, "Its folder and shortcuts go to the Recycle Bin, so you can restore them."),
+      el("div", { class: "actions" }, btn("text", "Cancel", null, closeDialog), remove));
+  });
+}
+
+// ------------------------------------------------------------------ actions
+
+async function openIt(a) { await attempt(() => invoke("open_account", { id: a.id })); }
+
+async function signIn(a) {
+  const ok = await attempt(() => invoke("sign_in_again", { id: a.id }));
+  if (ok) toast(`In ${a.name}'s window, click Continue with Google, then Open Claude in your browser.`);
+}
+
+async function makeShortcuts(a) {
+  await attempt(() => invoke("make_shortcuts", { id: a.id }), `${a.name}'s shortcuts are on your Desktop and in Start.`);
+}
+
+async function moveIt(a) {
+  if (a.open) { toast(`Quit ${a.name}'s window first, then move it.`, "bad"); return; }
+  await attempt(() => invoke("move_account", { id: a.id }), `${a.name} now lives in Tandem's folder.`);
+}
+
+// ------------------------------------------------------------------ general and about
+
+async function loadInfo(showChecking) {
+  const checks = document.getElementById("checks");
+  if (showChecking) checks.replaceChildren(el("div", { class: "item check-i" }, el("span", { class: "lead" }, spinner(true)), el("span", { class: "text body-medium variant" }, "Checking…")));
+  const info = await invoke("app_info").catch(() => null);
+  if (!info) return;
+  document.getElementById("versions").textContent = `Version ${info.version}` + (info.claude ? ` · works with Claude ${info.claude}` : "");
+  document.getElementById("autostart").checked = info.autostart;
+  checks.replaceChildren(...info.checks.map((c) =>
+    el("div", { class: "item check-i" },
+      el("span", { class: "lead i " + (c.ok ? "ok" : "no"), "aria-label": c.ok ? "OK" : "Problem" }, c.ok ? ICON.check : ICON.error),
+      el("span", { class: "text body-medium" }, c.text))));
+}
+
+document.getElementById("autostart").addEventListener("change", async (e) => {
+  const want = e.target.checked;
+  const on = await attempt(() => invoke("set_autostart", { on: want }));
+  if (on === undefined) { e.target.checked = !want; return; }
+  e.target.checked = on;
+  toast(on ? "Tandem will start with Windows." : "Tandem won't start with Windows.");
+});
+
+// ------------------------------------------------------------------ data and events
+
+async function refresh() {
+  const [list, cur] = await Promise.all([
+    invoke("list_accounts").catch((e) => { toast(errText(e), "bad"); return accounts; }),
+    invoke("signing_in").catch(() => null),
+  ]);
+  accounts = list;
+  signing = cur;
+  renderList();
+}
+
+listen("accounts-changed", () => refresh());
+listen("navigate", (e) => go(e.payload));
+listen("signin", (e) => {
+  const { id, stage } = e.payload;
+  signing = stage === "waiting" || stage === "passed" ? id : null;
+  if (addFlow && addFlow.account.id === id) {
+    addFlow.stage = stage;
+    if (stage === "done") {
+      const { name, email } = e.payload;
+      addFlow.named = !!(addFlow.account.auto_name && name);
+      if (name) addFlow.account = { ...addFlow.account, name, auto_name: false };
+      addFlow.email = email || null;
+    }
+    dlg?.render();
+  }
+  renderList();
+});
+
+// Keep Open/Closed honest while the window is up.
+setInterval(() => { if (!document.hidden) refresh(); }, 4000);
+
+(async () => {
+  swatchList = await invoke("colors");
+  await refresh();
+  go(window.__TANDEM_PAGE || "accounts");
+})();

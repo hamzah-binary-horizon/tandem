@@ -1,0 +1,231 @@
+// UI smoke test for the tray app. It drives Tandem's own pages through WebView2's DevTools port,
+// so no mouse or keyboard is involved, and it never touches your real Tandem or Claude:
+//   * a throwaway Tandem home (TANDEM_HOME) with made-up accounts,
+//   * a stand-in program instead of Claude Desktop (TANDEM_CLAUDE_ALIAS),
+//   * its own WebView2 data folder, and no single-instance lock (TANDEM_TEST_INSTANCE).
+//
+//   node tests/ui/smoke.mjs                      build, then run the checks
+//   node tests/ui/smoke.mjs --no-build           use what's already built
+//   node tests/ui/smoke.mjs --screenshots docs   also save screenshots for the README
+//
+// Needs Node 22+ (built-in fetch and WebSocket). Windows only, like Tandem.
+
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const args = process.argv.slice(2);
+const root = resolve(import.meta.dirname, "..", "..");
+const shotsDir = args.includes("--screenshots") ? resolve(args[args.indexOf("--screenshots") + 1] || "docs") : null;
+const port = Number(process.env.TANDEM_UI_PORT || 9334);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+if (!args.includes("--no-build")) {
+  console.log("Building…");
+  execFileSync("cargo", ["build", "--workspace", "--bins", "--examples"], { cwd: root, stdio: "inherit" });
+}
+const bin = join(root, "target", "debug");
+const exe = { tray: join(bin, "tandem-tray.exe"), cli: join(bin, "tandem.exe"), fake: join(bin, "examples", "fakeclaude.exe") };
+for (const f of Object.values(exe)) if (!existsSync(f)) throw new Error(`missing ${f}; run cargo build --workspace --bins --examples`);
+
+// ------------------------------------------------------------------ a throwaway world
+const tmp = mkdtempSync(join(tmpdir(), "tandem-ui-"));
+const home = join(tmp, "home");
+const team = (email, org) => JSON.stringify({ oauthAccount: { accountUuid: email, emailAddress: email, displayName: "Sam",
+  organizationName: org, organizationType: "claude_team" } });
+const personal = (email) => JSON.stringify({ oauthAccount: { accountUuid: email, emailAddress: email, displayName: "Sam",
+  organizationName: `${email}'s Organization`, organizationType: "claude_pro" } });
+writeFileSync(join(tmp, "main.claude.json"), personal("sam@example.com"));
+
+const env = {
+  ...process.env,
+  TANDEM_HOME: home,
+  TANDEM_CLAUDE_ALIAS: exe.fake,
+  TANDEM_MAIN_CLAUDE_JSON: join(tmp, "main.claude.json"),
+  TANDEM_TEST_INSTANCE: "1",
+  FAKE_CLAUDE_MS: "300",
+  WEBVIEW2_USER_DATA_FOLDER: join(tmp, "webview"),
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+};
+
+/** An already signed-in account, registered the way `tandem adopt` does it. */
+function seed(name, claudeJson) {
+  const dir = join(tmp, "seed", name.replace(/\W+/g, "-"));
+  mkdirSync(join(dir, "data"), { recursive: true });
+  mkdirSync(join(dir, "config"), { recursive: true });
+  writeFileSync(join(dir, "data", "Local State"), "{}");
+  writeFileSync(join(dir, "data", "config.json"), "{}");
+  writeFileSync(join(dir, "config", ".claude.json"), claudeJson);
+  execFileSync(exe.cli, ["adopt", name, "--data", join(dir, "data"), "--config", join(dir, "config")], { env });
+}
+seed("Acme Corp", team("sam@acme.example", "Acme Corp"));
+seed("Personal", personal("sam.lee@mail.example"));
+
+// ------------------------------------------------------------------ DevTools plumbing
+async function page(name) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+      const t = targets.find((x) => x.type === "page" && x.url.includes(name));
+      if (t) return connect(t.webSocketDebuggerUrl);
+    } catch { /* not up yet */ }
+    await sleep(500);
+  }
+  throw new Error(`the ${name} page never appeared`);
+}
+
+async function connect(url) {
+  const ws = new WebSocket(url);
+  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+  let n = 0;
+  const waiting = new Map();
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); waiting.delete(d.id); };
+  const send = (method, params = {}) => new Promise((r) => { const id = ++n; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
+  const js = async (expr) => {
+    const r = await send("Runtime.evaluate", { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true });
+    if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || "script error");
+    return r.result?.result?.value;
+  };
+  /** Poll until `expr` returns something truthy. */
+  const until = async (expr, what, ms = 8000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const v = await js(expr).catch(() => null);
+      if (v) return v;
+      await sleep(150);
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+  const shot = async (file) => {
+    const r = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(file, Buffer.from(r.result.data, "base64"));
+  };
+  return { js, until, send, shot, close: () => ws.close() };
+}
+
+const text = (sel) => `return (document.querySelector(${JSON.stringify(sel)})?.innerText || "").replace(/\\s+/g, " ").trim();`;
+const click = (sel, label) => label
+  ? `[...document.querySelectorAll(${JSON.stringify(sel)})].find(b => b.innerText.includes(${JSON.stringify(label)})).click();`
+  : `document.querySelector(${JSON.stringify(sel)}).click();`;
+const itemFor = (name) => `[...document.querySelectorAll("#list .item")].find(i => i.querySelector(".body-large")?.innerText === ${JSON.stringify(name)})`;
+
+// ------------------------------------------------------------------ the checks
+const results = [];
+async function check(name, fn) {
+  try {
+    await fn();
+    results.push([true, name]);
+    console.log(`  ✓ ${name}`);
+  } catch (e) {
+    results.push([false, name, e.message]);
+    console.log(`  ✗ ${name}\n      ${e.message}`);
+  }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+
+console.log("Starting Tandem (test copy)…");
+const app = spawn(exe.tray, [], { env, stdio: "ignore" });
+let s, f;
+try {
+  s = await page("settings.html");
+  f = await page("flyout.html");
+  await s.until(`return document.querySelectorAll("#list .item").length >= 3`, "the account list");
+
+  await check("lists the default window by its signed-in email, then each account", async () => {
+    const rows = await s.js(`return [...document.querySelectorAll("#list .item")].map(i => i.innerText.replace(/\\s+/g, " "));`);
+    assert(rows[0].includes("sam@example.com") && rows[0].includes("Default") && rows[0].includes("Pro"), `default row: ${rows[0]}`);
+    assert(rows.some((r) => r.includes("Acme Corp")), "Acme Corp missing");
+    assert(rows.some((r) => r.includes("Personal")), "Personal missing");
+  });
+
+  await check("Add account refuses a name that's taken", async () => {
+    await s.js(click("#add-slot .btn"));
+    await s.until(`return !!document.querySelector(".dialog form")`, "the Add dialog");
+    await s.js(`document.querySelector(".dialog input[type=text]").value = "acme corp"; document.querySelector(".dialog form").requestSubmit();`);
+    await s.until(`return document.querySelector(".dialog .field-help.error")?.innerText.includes("already")`, "the duplicate-name error");
+    await s.js(`closeDialog();`);
+  });
+
+  await check("adds an account, shows the sign-in steps, and can stop waiting", async () => {
+    await s.js(click("#add-slot .btn"));
+    await s.until(`return !!document.querySelector(".dialog form")`, "the Add dialog");
+    await s.js(`
+      document.querySelector(".dialog input[type=text]").value = "Added Co";
+      const sc = document.querySelector(".dialog input[type=checkbox]"); sc.checked = false; sc.dispatchEvent(new Event("change"));
+      document.querySelector(".dialog form").requestSubmit();`);
+    await s.until(`return document.querySelector(".dialog")?.innerText.includes("Signing in to Added Co")`, "the sign-in steps");
+    await s.js(click(".dialog .actions button", "Stop waiting"));
+    await s.until(`return document.querySelector(".dialog")?.innerText.includes("isn't signed in yet")`, "the stopped message");
+    await s.js(click(".dialog .actions button", "Later"));
+    await s.until(`return !!${itemFor("Added Co")}`, "Added Co in the list");
+  });
+
+  await check("edits an account's name and colour", async () => {
+    await s.js(`${itemFor("Added Co")}.querySelector(".icon-btn").click();`);
+    await s.until(`return !!document.querySelector(".menu")`, "the account menu");
+    await s.js(click(".menu-i", "Edit name"));
+    await s.until(`return !!document.querySelector(".dialog form")`, "the Edit dialog");
+    await s.js(`
+      document.querySelector(".dialog input[type=text]").value = "Added Renamed";
+      document.querySelector('.dialog .sw[aria-label="violet"]').click();
+      document.querySelector(".dialog form").requestSubmit();`);
+    await s.until(`return !!${itemFor("Added Renamed")}`, "the new name in the list");
+    await s.until(`return ${itemFor("Added Renamed")}?.querySelector(".avatar").style.background.includes("139, 92, 246")`, "the violet avatar");
+    const saved = readFileSync(join(home, "tandem.toml"), "utf8");
+    assert(saved.includes('name = "Added Renamed"') && saved.includes('color = "violet"'), "tandem.toml wasn't updated");
+  });
+
+  await check("the tray flyout lists every account, numbered", async () => {
+    await f.js(`await refresh();`);
+    const rows = await f.js(`return [...document.querySelectorAll(".row")].map(r => r.innerText.replace(/\\s+/g, " ").trim());`);
+    assert(rows.length === 4, `expected 4 rows, got ${rows.length}`);
+    assert(rows[0].includes("sam@example.com") && rows[1].includes("Acme Corp") && rows[1].includes("sam@acme.example"), rows.join(" | "));
+    assert(rows[3].endsWith("4"), "rows are numbered for the 1–9 keys");
+  });
+
+  await check("About shows the health checks", async () => {
+    await s.js(`go("about");`);
+    await s.until(`return document.querySelectorAll("#checks .item").length >= 3`, "health checks");
+    await s.js(`go("accounts");`);
+  });
+
+  await check("removes an account (to the Recycle Bin) after confirming", async () => {
+    const folder = await s.js(`return accounts.find(a => a.name === "Added Renamed").folder;`);
+    await s.js(`${itemFor("Added Renamed")}.querySelector(".icon-btn").click();`);
+    await s.until(`return !!document.querySelector(".menu")`, "the account menu");
+    await s.js(click(".menu-i", "Remove account"));
+    await s.until(`return document.querySelector(".dialog")?.innerText.includes("Remove Added Renamed?")`, "the confirmation");
+    await s.js(click(".dialog .btn.danger"));
+    await s.until(`return !${itemFor("Added Renamed")}`, "the account to leave the list");
+    assert(!existsSync(folder), `${folder} is still there`);
+  });
+
+  if (shotsDir) {
+    mkdirSync(shotsDir, { recursive: true });
+    for (const scheme of ["dark", "light"]) {
+      await s.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await s.js(`closeDialog(); closeMenu(); go("accounts"); document.getElementById("snackbar")?.remove();`);
+      await sleep(600);
+      await s.shot(join(shotsDir, `settings-${scheme}.png`));
+      await f.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await f.js(`await refresh();`);
+      await sleep(300);
+      await f.shot(join(shotsDir, `flyout-${scheme}.png`));
+    }
+    console.log(`  Screenshots saved to ${shotsDir}`);
+  }
+} catch (e) {
+  results.push([false, "setup", e.message]);
+  console.log(`  ✗ ${e.message}`);
+} finally {
+  s?.close();
+  f?.close();
+  app.kill();
+  await sleep(1500);
+  rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+}
+
+const failed = results.filter((r) => !r[0]);
+console.log(failed.length ? `\n${failed.length} of ${results.length} checks failed.` : `\nAll ${results.length} checks passed.`);
+process.exit(failed.length ? 1 : 0);

@@ -1,0 +1,37 @@
+/* The tray flyout: a Material 3 list on a surface container. */
+
+html, body { overflow: hidden; background: transparent; }
+
+.fly {
+  background: color-mix(in srgb, var(--surface-container) 94%, transparent);
+  padding: 4px 0 8px;
+}
+.fly:focus { outline: none; }
+.fly.enter { animation: rise .25s var(--ease-decel); }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .fly.enter { animation: none; } }
+
+.fly-h { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 8px 0 20px; }
+.fly-h .brand { display: inline-flex; }
+.fly-h .title-medium { flex: 1; }
+
+.rows { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
+
+.row {
+  display: flex; align-items: center; gap: 16px;
+  width: 100%; min-height: 64px; padding: 8px 12px 8px 12px; text-align: left;
+  border: 0; border-radius: var(--shape-m); background: transparent; color: var(--on-surface);
+}
+.row .text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.row .body-large { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.row .end { display: flex; align-items: center; gap: 8px; color: var(--on-surface-variant); }
+.row .end .i { font-size: 12px; }
+.row .end .act { color: var(--primary); }
+.row .n {
+  width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  font: 500 11px/1 var(--font); color: var(--on-surface-variant); border: 1px solid var(--outline-variant);
+}
+
+.fly-f { display: flex; align-items: center; margin: 8px 8px 0; padding-top: 8px; border-top: 1px solid var(--outline-variant); }
+
+.empty { padding: 8px 20px 4px; color: var(--on-surface-variant); }

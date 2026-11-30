@@ -1,0 +1,54 @@
+name: Release
+
+# Push a tag like v0.2.0 to build the installer and open a draft GitHub release.
+# "Run workflow" by hand builds the same files as an artifact, without a release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tag matches the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $v = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq 'tandem').version
+          if ('${{ github.ref_name }}' -ne "v$v") { throw "Tag ${{ github.ref_name }} doesn't match version $v in Cargo.toml" }
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Build installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tandem-${{ github.ref_name }}
+          path: dist/*
+
+      - name: Draft GitHub release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem dist -File | Where-Object Name -ne 'RELEASE_NOTES.md' | ForEach-Object FullName
+          gh release create '${{ github.ref_name }}' $files --draft --title 'Tandem ${{ github.ref_name }}' --notes-file dist/RELEASE_NOTES.md

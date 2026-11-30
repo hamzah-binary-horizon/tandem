@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tandem</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<div class="app">
+  <nav class="drawer" aria-label="Tandem">
+    <button class="drawer-i sl" data-page="accounts"><span class="i" aria-hidden="true">&#xE716;</span><span class="label-large">Accounts</span></button>
+    <button class="drawer-i sl" data-page="general"><span class="i" aria-hidden="true">&#xE713;</span><span class="label-large">General</span></button>
+    <button class="drawer-i sl" data-page="about"><span class="i" aria-hidden="true">&#xE946;</span><span class="label-large">About</span></button>
+  </nav>
+
+  <main class="main">
+    <section class="page" id="page-accounts" aria-labelledby="h-accounts">
+      <header class="page-h">
+        <div>
+          <h1 class="headline-medium" id="h-accounts">Accounts</h1>
+          <p class="body-medium variant">Each account opens in its own Claude window. Your default Claude is never changed.</p>
+        </div>
+        <span id="add-slot"></span>
+      </header>
+      <div class="group" id="list" role="list"></div>
+    </section>
+
+    <section class="page" id="page-general" aria-labelledby="h-general">
+      <header class="page-h">
+        <div>
+          <h1 class="headline-medium" id="h-general">General</h1>
+          <p class="body-medium variant">Tandem waits in the tray by the clock. Click it to switch accounts.</p>
+        </div>
+      </header>
+      <div class="group">
+        <label class="item" for="autostart">
+          <span class="lead i" aria-hidden="true">&#xE7E8;</span>
+          <span class="text">
+            <span class="body-large">Start with Windows</span>
+            <span class="body-medium variant">Tandem starts quietly in the tray when you sign in to Windows</span>
+          </span>
+          <span class="switch"><input type="checkbox" role="switch" id="autostart"><span class="track"><span class="handle"><span class="i" aria-hidden="true">&#xE73E;</span></span></span></span>
+        </label>
+        <div class="item">
+          <span class="lead i" aria-hidden="true">&#xE765;</span>
+          <span class="text">
+            <span class="body-large">Quick switch</span>
+            <span class="body-medium variant">Click the tray icon, then press 1–9 to open an account, or use the arrow keys and Enter</span>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="page-about" aria-labelledby="h-about">
+      <header class="page-h about-h">
+        <span id="about-mark"></span>
+        <div>
+          <h1 class="headline-medium" id="h-about">Tandem</h1>
+          <p class="body-medium variant" id="versions">&nbsp;</p>
+        </div>
+      </header>
+      <div class="group-h">
+        <h2 class="title-small">Health checks</h2>
+        <span id="recheck-slot"></span>
+      </div>
+      <div class="group" id="checks"></div>
+      <p class="body-small variant note"><span class="i" aria-hidden="true">&#xE72E;</span>Tandem only reads your default Claude's folder. Removed accounts go to the Recycle Bin, so you can restore them.</p>
+    </section>
+  </main>
+</div>
+<script src="common.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>
