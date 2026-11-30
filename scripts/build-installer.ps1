@@ -47,7 +47,20 @@ try {
     # This version's notes: the CHANGELOG section between "## <version>" and the next "## ".
     $notes = (Get-Content CHANGELOG.md -Raw) -split '(?m)^## ' | Where-Object { $_ -match "^\[?$([regex]::Escape($version))\]?" } | Select-Object -First 1
     if (-not $notes) { $notes = "Tandem $version" } else { $notes = ($notes -split "`n", 2)[1].Trim() }
-    Set-Content (Join-Path $dist 'RELEASE_NOTES.md') $notes -Encoding utf8
+    # How to install comes first: most people reading release notes just want the download.
+    $install = @"
+## Install
+
+1. Download **Tandem-$version-setup.exe** below and run it. No admin rights needed.
+2. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. The installer isn't code-signed yet.
+3. Tandem works with **Claude Desktop** from the Microsoft Store, so install that first if you haven't.
+
+No installer? Unzip **Tandem-$version-portable.zip** anywhere and run ``tandem-tray.exe``. **SHA256SUMS.txt** lists both files' checksums.
+
+## What's in $version
+
+"@
+    Set-Content (Join-Path $dist 'RELEASE_NOTES.md') ($install + $notes) -Encoding utf8
 
     Write-Host "`nRelease files in ${dist}:"
     Get-ChildItem $dist | ForEach-Object { '  {0,-34} {1,10:N0} bytes' -f $_.Name, $_.Length }
