@@ -19,6 +19,9 @@ const args = process.argv.slice(2);
 const root = resolve(import.meta.dirname, "..", "..");
 const shotsDir = args.includes("--screenshots") ? resolve(args[args.indexOf("--screenshots") + 1] || "docs") : null;
 const port = Number(process.env.TANDEM_UI_PORT || 9334);
+// Every check runs with a second, test-only app, except when taking the README's screenshots,
+// which show Tandem as people get it: Claude alone.
+const twoApps = !shotsDir;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (!args.includes("--no-build")) {
@@ -47,6 +50,8 @@ const env = {
   FAKE_CLAUDE_MS: "300",
   WEBVIEW2_USER_DATA_FOLDER: join(tmp, "webview"),
   TANDEM_DEVTOOLS_PORT: String(port),
+  // A second app that only exists in tests, so every check runs with two apps.
+  ...(twoApps ? { TANDEM_SAMPLE_APP: exe.fake } : {}),
 };
 
 /** An already signed-in account, registered the way `tandem adopt` does it. */
@@ -61,6 +66,13 @@ function seed(name, claudeJson) {
 }
 seed("Acme Corp", team("sam@acme.example", "Acme Corp"));
 seed("Personal", personal("sam.lee@mail.example"));
+// The sample app's account: its own folder, nothing to say who signed in.
+if (twoApps) {
+  const dir = join(tmp, "seed", "sample-work");
+  mkdirSync(join(dir, "data"), { recursive: true });
+  writeFileSync(join(dir, "data", "Local State"), "{}");
+  execFileSync(exe.cli, ["adopt", "Sample Work", "--app", "sample", "--data", join(dir, "data")], { env });
+}
 
 // ------------------------------------------------------------------ DevTools plumbing
 async function page(name) {
@@ -202,7 +214,7 @@ try {
     for (const want of ["Edit name and colour", "Pin to taskbar", "shortcuts", "Show folder"]) assert(items.includes(want), `missing ${want}: ${items}`);
     for (const never of ["Remove", "Move", "Sign in again"]) assert(!items.includes(never), `shouldn't offer ${never}: ${items}`);
     await s.js(click(".menu-i", "Edit name and colour"));
-    await s.until(`return !!document.querySelector('.dialog .sw[aria-label="claude"]')`, "the Edit dialog, with Claude's own colour");
+    await s.until(`return !!document.querySelector('.dialog .sw[aria-label="own"]')`, "the Edit dialog, with Claude's own colour");
     await s.js(`
       document.querySelector(".dialog input[type=text]").value = "Personal Main";
       document.querySelector('.dialog .sw[aria-label="teal"]').click();
@@ -211,15 +223,35 @@ try {
     await s.until(`return ${main}?.querySelector(".avatar").style.background.includes("20, 184, 166")`, "the teal avatar");
     assert(await s.js(`return ${main}.querySelector(".avatar").innerText === "PM" && ${main}.innerText.includes("sam@example.com");`), "initials and email");
     const saved = readFileSync(join(home, "tandem.toml"), "utf8");
-    assert(saved.includes('main_name = "Personal Main"') && saved.includes('main_color = "teal"'), "tandem.toml wasn't updated");
+    assert(saved.includes("[app.claude]") && saved.includes('default_name = "Personal Main"') && saved.includes('default_color = "teal"'), `tandem.toml wasn't updated:\n${saved}`);
+  });
+
+  if (twoApps) await check("apps sit in the drawer, each with its own accounts", async () => {
+    const nav = await s.js(`return [...document.querySelectorAll("#apps-nav .drawer-i")].map(b => b.dataset.app + ":" + b.textContent.trim());`);
+    assert(nav.length === 2 && nav[0].startsWith("claude:") && nav[1].startsWith("sample:"), `drawer: ${nav.join(" | ")}`);
+    assert(nav[1].endsWith("1"), `the sample app has one account: ${nav[1]}`);
+    await s.js(`document.querySelector('#apps-nav [data-app="sample"]').click();`);
+    await s.until(`return document.getElementById("h-accounts").textContent === "Sample"`, "the Sample page");
+    const rows = await s.js(`return [...document.querySelectorAll("#list .item")].map(i => i.innerText.replace(/\\s+/g, " "));`);
+    assert(rows.length === 2 && rows[0].includes("Sample") && rows[0].includes("Default") && rows[1].includes("Sample Work"), rows.join(" | "));
+    assert(await s.js(`return document.querySelector('#apps-nav [data-app="sample"]').getAttribute("aria-current") === "page";`), "the drawer marks Sample");
+    // An app that can't say who signed in needs a name for a new account.
+    await s.js(click("#add-slot .btn"));
+    await s.until(`return document.querySelector(".dialog h2")?.innerText === "Add a Sample account"`, "the Add dialog for Sample");
+    await s.js(`document.querySelector(".dialog form").requestSubmit();`);
+    await s.until(`return document.querySelector(".dialog .field-help.error")?.innerText.includes("name")`, "a name is required");
+    await s.js(`closeDialog(); document.querySelector('#apps-nav [data-app="claude"]').click();`);
+    await s.until(`return document.getElementById("h-accounts").textContent === "Claude"`, "back to Claude");
   });
 
   await check("the tray flyout lists every account, numbered", async () => {
     await f.js(`await refresh();`);
     const rows = await f.js(`return [...document.querySelectorAll(".row")].map(r => r.innerText.replace(/\\s+/g, " ").trim());`);
-    assert(rows.length === 4, `expected 4 rows, got ${rows.length}`);
+    assert(rows.length === (twoApps ? 6 : 4), `expected ${twoApps ? "6 rows (4 Claude, 2 Sample)" : "4 rows"}, got ${rows.length}`);
     assert(rows[0].includes("sam@example.com") && rows[1].includes("Acme Corp") && rows[1].includes("sam@acme.example"), rows.join(" | "));
-    assert(rows[3].endsWith("4"), "rows are numbered for the 1–9 keys");
+    assert(rows[rows.length - 1].endsWith(String(rows.length)), "numbered (across apps) for the 1–9 keys: " + rows[rows.length - 1]);
+    const heads = await f.js(`return [...document.querySelectorAll(".app-h")].map(h => h.textContent.trim());`);
+    assert(heads.join(",") === (twoApps ? "CClaude,SSample" : ""), `app headings: ${heads.join(",")}`);
   });
 
   await check("Tandem can stop staying in the tray (and then can't start with Windows)", async () => {

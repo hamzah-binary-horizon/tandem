@@ -1,11 +1,12 @@
-//! Tandem: run several Claude Desktop accounts side by side on Windows.
+//! Tandem: run several accounts of a desktop app side by side on Windows. Claude Desktop is
+//! the first app (see `apps`).
 //!
-//! Each extra account is Claude Desktop started through its app alias with its own
-//! `--user-data-dir` (sign-in, settings) and `CLAUDE_CONFIG_DIR` (Claude Code settings).
-//! The main account's folders are only ever read.
+//! Each extra account is the app started with its own `--user-data-dir` (sign-in, settings),
+//! plus whatever else the app needs (Claude: `CLAUDE_CONFIG_DIR` for Claude Code's settings).
+//! Each app's default window is left as it is: its folders are only ever read.
 
 pub mod accounts;
-pub mod claude;
+pub mod apps;
 pub mod config;
 pub mod icon;
 pub mod identity;

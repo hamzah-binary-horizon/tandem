@@ -9,7 +9,9 @@
 <body>
 <div class="app">
   <nav class="drawer" aria-label="Tandem">
-    <button class="drawer-i sl" data-page="accounts"><span class="i" aria-hidden="true">&#xE716;</span><span class="label-large">Accounts</span></button>
+    <div class="drawer-label title-small" id="apps-label">Apps</div>
+    <div id="apps-nav" class="apps-nav"></div>
+    <hr class="drawer-sep">
     <button class="drawer-i sl" data-page="general"><span class="i" aria-hidden="true">&#xE713;</span><span class="label-large">General</span></button>
     <button class="drawer-i sl" data-page="about"><span class="i" aria-hidden="true">&#xE946;</span><span class="label-large">About</span></button>
   </nav>
@@ -19,7 +21,7 @@
       <header class="page-h">
         <div>
           <h1 class="headline-medium" id="h-accounts">Accounts</h1>
-          <p class="body-medium variant">Each account opens in its own Claude window. Your default Claude is never changed.</p>
+          <p class="body-medium variant" id="accounts-lede">Each account opens in its own window. Your default window is never changed.</p>
         </div>
         <span id="add-slot"></span>
       </header>
@@ -73,7 +75,7 @@
         <span id="recheck-slot"></span>
       </div>
       <div class="group" id="checks"></div>
-      <p class="body-small variant note"><span class="i" aria-hidden="true">&#xE72E;</span>Tandem only reads your default Claude's folder. Removed accounts go to the Recycle Bin, so you can restore them.</p>
+      <p class="body-small variant note"><span class="i" aria-hidden="true">&#xE72E;</span>Tandem only reads each app's default folder. Removed accounts go to the Recycle Bin, so you can restore them.</p>
     </section>
   </main>
 </div>

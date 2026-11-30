@@ -1,5 +1,6 @@
-//! Finding Claude's processes, reading their command lines, and their windows.
+//! Finding apps' processes, reading their command lines, and their windows.
 
+use crate::apps::App;
 use crate::paths;
 use std::path::PathBuf;
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, PROCESSINFOCLASS};
@@ -146,34 +147,32 @@ pub fn is_helper(args: &[String]) -> bool {
     args.iter().any(|a| a.starts_with("--type="))
 }
 
-pub fn claude_link(args: &[String]) -> Option<String> {
+/// A link with this scheme among the arguments (`claude://…`), as Windows passes links to apps.
+pub fn link_in(args: &[String], scheme: Option<&str>) -> Option<String> {
+    let prefix = format!("{}://", scheme?).to_ascii_lowercase();
     args.iter()
-        .find(|a| a.to_ascii_lowercase().starts_with("claude://"))
+        .find(|a| a.to_ascii_lowercase().starts_with(&prefix))
         .cloned()
 }
 
-/// Claude Desktop runs from a WindowsApps folder; Claude Code's own claude.exe does not.
-pub fn is_desktop_exe(args: &[String]) -> bool {
-    args.first()
-        .is_some_and(|a| a.to_ascii_lowercase().contains(r"\windowsapps\"))
-}
-
-/// One running Claude Desktop instance (its main process, not helpers).
+/// One running copy of an app (its main process, not helpers).
 #[derive(Debug, Clone)]
 pub struct Instance {
     pub pid: u32,
-    /// None for the main account (Claude's default folder).
+    /// None for the app's default window (its default folder).
     pub user_data_dir: Option<PathBuf>,
 }
 
-pub fn claude_instances() -> Vec<Instance> {
+/// Every running copy of an app.
+pub fn instances(app: &dyn App) -> Vec<Instance> {
+    let names = app.exe_names();
     snapshot()
         .into_iter()
-        .filter(|p| p.exe.eq_ignore_ascii_case("claude.exe"))
+        .filter(|p| names.iter().any(|n| n.eq_ignore_ascii_case(&p.exe)))
         .filter_map(|p| {
             let args = split_command_line(&command_line(p.pid)?);
-            if !is_desktop_exe(&args) || is_helper(&args) || claude_link(&args).is_some() {
-                return None; // Claude Code, a helper process, or a short-lived link hand-off
+            if !app.is_own_process(&args) || is_helper(&args) || link_in(&args, app.link_scheme()).is_some() {
+                return None; // something else of that name, a helper process, or a link hand-off
             }
             Some(Instance {
                 pid: p.pid,
@@ -183,14 +182,16 @@ pub fn claude_instances() -> Vec<Instance> {
         .collect()
 }
 
-pub fn instance_for(dir: &std::path::Path) -> Option<Instance> {
-    claude_instances()
+/// The copy of an app running on this folder.
+pub fn instance_for(app: &dyn App, dir: &std::path::Path) -> Option<Instance> {
+    instances(app)
         .into_iter()
         .find(|i| i.user_data_dir.as_deref().is_some_and(|d| paths::same_path(d, dir)))
 }
 
-pub fn main_instance() -> Option<Instance> {
-    claude_instances().into_iter().find(|i| i.user_data_dir.is_none())
+/// The app's default window's copy.
+pub fn default_instance(app: &dyn App) -> Option<Instance> {
+    instances(app).into_iter().find(|i| i.user_data_dir.is_none())
 }
 
 /// A process's visible, titled, top-level windows: the ones that get a taskbar button.
@@ -273,19 +274,18 @@ mod tests {
     }
 
     #[test]
-    fn reads_claude_arguments() {
+    fn reads_chromium_arguments() {
         let a = split_command_line(
             r#""C:\Users\h\AppData\Local\Microsoft\WindowsApps\claude-desktop.exe" --user-data-dir=C:\x\data"#,
         );
-        assert!(is_desktop_exe(&a));
         assert!(!is_helper(&a));
         assert_eq!(user_data_dir(&a), Some(PathBuf::from(r"C:\x\data")));
-        let code = split_command_line(
-            r#"C:\Users\h\AppData\Local\Claude-Data\x\claude-code\2.1\claude.exe --output-format stream-json"#,
-        );
-        assert!(!is_desktop_exe(&code));
         let helper = split_command_line(r#""C:\Program Files\WindowsApps\C\app\Claude.exe" --type=renderer"#);
         assert!(is_helper(&helper));
+        let link = s(&["x.exe", "--", "Claude://login/a"]);
+        assert_eq!(link_in(&link, Some("claude")).as_deref(), Some("Claude://login/a"));
+        assert_eq!(link_in(&link, Some("slack")), None);
+        assert_eq!(link_in(&link, None), None);
     }
 
     #[test]

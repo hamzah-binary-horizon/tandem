@@ -3,9 +3,6 @@
 use anyhow::{Result, anyhow, bail};
 use std::path::{Path, PathBuf};
 
-/// Claude Desktop's app package family (claude.ai/download installs this package).
-pub const CLAUDE_FAMILY: &str = "Claude_pzs8sxrjxfjjc";
-
 fn env_dir(var: &str) -> Result<PathBuf> {
     std::env::var_os(var)
         .filter(|v| !v.is_empty())
@@ -29,53 +26,32 @@ pub fn config_file() -> Result<PathBuf> {
     Ok(tandem_home()?.join("tandem.toml"))
 }
 
+/// Accounts' folders: `profiles\<app>\<account>`. (Accounts from before Tandem knew more than
+/// one app sit directly in `profiles`, and move into their app's folder while closed.)
 pub fn profiles_root() -> Result<PathBuf> {
     Ok(tandem_home()?.join("profiles"))
+}
+
+pub fn app_profiles(app_key: &str) -> Result<PathBuf> {
+    Ok(profiles_root()?.join(app_key))
 }
 
 pub fn icons_dir() -> Result<PathBuf> {
     Ok(tandem_home()?.join("icons"))
 }
 
-/// Claude's app execution alias. Launching through it keeps the app package identity.
-/// Tests point `TANDEM_CLAUDE_ALIAS` at a stand-in program instead.
-pub fn claude_alias() -> Result<PathBuf> {
-    match env_dir("TANDEM_CLAUDE_ALIAS") {
-        Ok(p) => Ok(p),
-        Err(_) => Ok(local_app_data()?.join(r"Microsoft\WindowsApps\claude-desktop.exe")),
-    }
+/// Folders that belong to an app's default window or to an app itself (see `apps`). A profile
+/// folder may not be one of these, sit inside one, or contain one.
+pub fn protected_dirs() -> Vec<PathBuf> {
+    crate::apps::protected_dirs()
 }
 
-/// The main account's data folder. Tandem only ever reads it.
-pub fn main_data_dir() -> Result<PathBuf> {
-    Ok(local_app_data()?.join("Claude-Data").join(CLAUDE_FAMILY.to_lowercase()))
-}
-
-/// Folders that belong to the main account or to Claude itself. A profile folder may not be
-/// one of these, sit inside one, or contain one.
-pub fn protected_dirs() -> Result<Vec<PathBuf>> {
-    let lad = local_app_data()?;
-    let mut v = vec![
-        lad.join("Claude-Data"),
-        lad.join("Packages").join(CLAUDE_FAMILY),
-        lad.join("AnthropicClaude"),
-        lad.join(r"Microsoft\WindowsApps"),
-    ];
-    if let Ok(ad) = env_dir("APPDATA") {
-        v.push(ad.join("Claude"));
-    }
-    if let Ok(up) = env_dir("USERPROFILE") {
-        v.push(up.join(".claude"));
-    }
-    if let Some(pf) = std::env::var_os("ProgramFiles") {
-        v.push(PathBuf::from(pf).join("WindowsApps"));
-    }
-    Ok(v)
-}
-
-/// Folders too broad to hand to Claude as a profile (they hold far more than one profile).
+/// Folders too broad to hand to an app as a profile (they hold far more than one profile).
 pub fn too_broad_dirs() -> Result<Vec<PathBuf>> {
     let mut v = vec![local_app_data()?, tandem_home()?, profiles_root()?];
+    for app in crate::apps::all() {
+        v.push(app_profiles(app.key())?);
+    }
     for var in [
         "USERPROFILE",
         "APPDATA",
@@ -114,7 +90,7 @@ pub fn is_same_or_inside(child: &Path, parent: &Path) -> bool {
     c == p || c.starts_with(&format!("{}\\", p.trim_end_matches('\\')))
 }
 
-/// Refuse folders that would touch the main account, Claude's install, or far too much.
+/// Refuse folders that would touch a default window, an app's install, or far too much.
 pub fn check_profile_dir_against(dir: &Path, protected: &[PathBuf], too_broad: &[PathBuf]) -> Result<()> {
     if !dir.is_absolute() {
         bail!("{} is not a full path", dir.display());
@@ -129,11 +105,14 @@ pub fn check_profile_dir_against(dir: &Path, protected: &[PathBuf], too_broad: &
     }
     for p in protected {
         if is_same_or_inside(dir, p) {
-            bail!("{} belongs to your default Claude or to Claude itself", dir.display());
+            bail!(
+                "{} belongs to an app's default window or to the app itself",
+                dir.display()
+            );
         }
         if is_same_or_inside(p, dir) {
             bail!(
-                "{} contains {}, which belongs to your default Claude",
+                "{} contains {}, which belongs to an app's default window",
                 dir.display(),
                 p.display()
             );
@@ -143,7 +122,7 @@ pub fn check_profile_dir_against(dir: &Path, protected: &[PathBuf], too_broad: &
 }
 
 pub fn check_profile_dir(dir: &Path) -> Result<()> {
-    check_profile_dir_against(dir, &protected_dirs()?, &too_broad_dirs()?)
+    check_profile_dir_against(dir, &protected_dirs(), &too_broad_dirs()?)
 }
 
 #[cfg(test)]
@@ -173,7 +152,7 @@ mod tests {
         let protected = vec![p(r"C:\U\h\AppData\Local\Claude-Data"), p(r"C:\U\h\.claude")];
         let broad = vec![p(r"C:\U\h")];
         let ok = |s: &str| check_profile_dir_against(&p(s), &protected, &broad).is_ok();
-        assert!(ok(r"C:\U\h\AppData\Local\Tandem\profiles\work\data"));
+        assert!(ok(r"C:\U\h\AppData\Local\Tandem\profiles\claude\work\data"));
         assert!(ok(r"C:\U\h\.tandem-spike0\data"));
         assert!(!ok(r"C:\U\h\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc"));
         assert!(!ok(r"C:\U\h\AppData\Local\claude-data"));
@@ -182,5 +161,12 @@ mod tests {
         assert!(!ok(r"C:\U\h"), "too broad");
         assert!(!ok(r"C:\"), "a drive");
         assert!(!ok(r"relative\dir"));
+    }
+
+    #[test]
+    fn every_app_protects_its_own_folders() {
+        let all = protected_dirs();
+        assert!(all.iter().any(|d| d.ends_with("Claude-Data")));
+        assert!(all.iter().any(|d| d.ends_with("WindowsApps")));
     }
 }

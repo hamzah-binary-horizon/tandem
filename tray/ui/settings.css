@@ -13,6 +13,18 @@ html, body { height: 100%; background: var(--surface); }
 }
 .drawer-i .i { font-size: 20px; width: 24px; text-align: center; }
 .drawer-i[aria-current="page"] { background: var(--secondary-container); color: var(--on-secondary-container); }
+/* Apps: each an entry with its badge and account count; General and About below the line. */
+.drawer-label { color: var(--on-surface-variant); padding: 18px 16px 8px; }
+.apps-nav { display: flex; flex-direction: column; }
+.drawer-i .app-badge {
+  width: 24px; height: 24px; border-radius: 7px; flex: none; display: grid; place-items: center;
+  color: #fff; font: 600 12px/1 var(--font);
+}
+.drawer-i .label-large { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drawer-i .count { font: 500 12px/16px var(--font); color: var(--on-surface-variant); }
+.drawer-i[aria-current="page"] .count { color: inherit; }
+.drawer-i.missing { opacity: .6; }
+.drawer-sep { border: 0; height: 1px; background: var(--outline-variant); margin: 8px 16px; width: calc(100% - 32px); }
 
 /* ------------------------------------------------------------ pages */
 .main { overflow: auto; padding: 24px 32px 48px 16px; }

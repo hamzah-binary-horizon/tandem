@@ -1,4 +1,5 @@
 //! `tandem-open <account>`: what the shortcuts run. No console window; errors show as a message box.
+//! `<account>` is an account's id, "main" (Claude's default window) or "<app>:main".
 //!
 //! `tandem-open --pin <account>`: asks Windows to pin the account to the taskbar (the tray app runs
 //! this). Its exit code says how it went: see `taskbar::PinOutcome`.
@@ -6,29 +7,25 @@
 
 use anyhow::{Result, anyhow};
 use std::time::Duration;
-use tandem::config::{Config, Profile};
+use tandem::config::Profile;
 use tandem::taskbar::{self, PinOutcome};
-use tandem::{accounts, claude, launch, paths};
+use tandem::{accounts, apps, launch};
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
 use windows::core::{HSTRING, w};
 
 fn account(key: &str) -> Result<Profile> {
-    if accounts::is_main(key) {
-        return accounts::main_profile();
-    }
-    let cfg = Config::load(&paths::config_file()?)?;
-    cfg.find(key)
-        .cloned()
-        .ok_or_else(|| anyhow!("Tandem has no account called {key}.\n\nSee your accounts with: tandem list"))
+    accounts::find_any(key)
+        .map_err(|e| anyhow!("Tandem has no account called {key} ({e:#}).\n\nSee your accounts with: tandem list"))
 }
 
 fn run() -> Result<()> {
     let key = std::env::args().nth(1).ok_or_else(|| {
         anyhow!("This shortcut doesn't say which account to open.\n\nMake it again with: tandem shortcut <name>")
     })?;
-    let install = claude::find()?;
     let p = account(&key)?;
-    launch::open(&install.alias, (p.id != accounts::MAIN).then_some(&p))?;
+    let app = apps::of(&p)?;
+    let install = app.find()?;
+    launch::open(app, &install, (p.id != accounts::MAIN).then_some(&p))?;
     // Its own taskbar button (and the lit-up pin), as soon as its window shows.
     accounts::tag_when_open(&p, Duration::from_secs(30));
     Ok(())
@@ -36,8 +33,9 @@ fn run() -> Result<()> {
 
 fn pin(key: &str) -> Result<PinOutcome> {
     let p = account(key)?;
+    let app = apps::of(&p)?;
     // Become the account's app before anything is shown: Windows pins "this app".
-    taskbar::request::become_app(&taskbar::app_id(&p.id))?;
+    taskbar::request::become_app(&taskbar::app_id(app.name(), &p.id))?;
     taskbar::request::pin_current_app()
 }
 

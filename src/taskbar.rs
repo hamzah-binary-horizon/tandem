@@ -1,7 +1,7 @@
 //! Each account's own taskbar button, and pinning it.
 //!
-//! Windows puts windows that share an AppUserModelID under one taskbar button. Every Claude window
-//! carries Claude's, so all accounts would share the default Claude's button. Tandem gives each
+//! Windows puts windows that share an AppUserModelID under one taskbar button. Every window of an
+//! app carries the app's, so all accounts would share the default window's button. Tandem gives each
 //! account an ID of its own, on its windows and its shortcuts, so each account gets its own button
 //! and a pinned account lights up when its window is open. The windows also say what a pin should
 //! run (`tandem-open <account>`), its name and its icon, for when someone pins the button itself.
@@ -22,9 +22,12 @@ use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyS
 use windows::Win32::UI::Shell::SHStrDupW;
 use windows::core::HSTRING;
 
-/// The taskbar identity of an account. Its id never changes, so neither does this.
-pub fn app_id(account_id: &str) -> String {
-    format!("Tandem.Claude.{account_id}")
+/// The taskbar identity of an account (or an app's default window, "main"): `Tandem.Claude.work`.
+/// Its id never changes, so neither does this, and Claude's are the same as before Tandem knew
+/// other apps.
+pub fn app_id(app_name: &str, account_id: &str) -> String {
+    let app: String = app_name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    format!("Tandem.{app}.{account_id}")
 }
 
 /// Store a string property (or clear it with `None`).
@@ -74,10 +77,12 @@ pub struct Relaunch {
 }
 
 impl Relaunch {
-    pub fn new(opener: &Path, account_id: &str, name: &str, icon: Option<&Path>) -> Relaunch {
+    /// `key` is what `tandem-open` is given (an account id, or "<app>:main"); `title` is what
+    /// the pin is called, e.g. "Claude (Work)".
+    pub fn new(opener: &Path, key: &str, title: &str, icon: Option<&Path>) -> Relaunch {
         Relaunch {
-            command: format!("\"{}\" {account_id}", opener.display()),
-            name: format!("Claude ({name})"),
+            command: format!("\"{}\" {key}", opener.display()),
+            name: title.to_string(),
             icon: icon.map(|i| format!("{},0", i.display())),
         }
     }
@@ -310,11 +315,16 @@ mod tests {
 
     #[test]
     fn ids_and_relaunch_details() {
-        assert_eq!(app_id("work"), "Tandem.Claude.work");
+        assert_eq!(
+            app_id("Claude", "work"),
+            "Tandem.Claude.work",
+            "unchanged from Claude-only Tandem"
+        );
+        assert_eq!(app_id("Some App", "main"), "Tandem.SomeApp.main");
         let r = Relaunch::new(
             Path::new(r"C:\T\tandem-open.exe"),
             "work",
-            "Work",
+            "Claude (Work)",
             Some(Path::new(r"C:\T\icons\work-amber.ico")),
         );
         assert_eq!(r.command, r#""C:\T\tandem-open.exe" work"#);

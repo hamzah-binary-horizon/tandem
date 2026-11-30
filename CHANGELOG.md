@@ -4,6 +4,15 @@ All notable changes to Tandem. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Changed
+- **Ready for more apps than Claude.** Tandem's core now works through an `App` interface, with Claude Desktop as the first app. Apps are listed in the settings window's drawer; with only Claude, the window looks as before. Nothing changes for your accounts: shortcuts and pins keep working.
+- **Settings file version 2.** Accounts record their app, and each app's default window has its own name and colour. Version 1 files are read as they are and saved as version 2; an older Tandem then says the file is from a newer version.
+- **Accounts' folders** now live in `profiles\<app>\`. Existing ones move there the next time they're closed, keeping their id.
+
+### Added
+- `tools\check-app.ps1`: tries whether a desktop app can run as two accounts side by side, before it's added.
+- `tandem add --app` and `tandem adopt --app`; `tandem list` groups accounts by app.
+
 ## [0.1.0] - 2026-11-30
 
 First release.

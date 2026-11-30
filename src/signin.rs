@@ -1,9 +1,11 @@
-//! Signing an extra account in with Google.
+//! Signing an extra account in.
 //!
-//! The browser's "Open Claude" link reaches Windows, which starts a short-lived Claude.exe with
-//! the link on its command line; that process hands the link to the MAIN window, which ignores
-//! it. Tandem watches for that process, reads the link, and hands it to the right window too.
+//! Signing in with Google ends in the browser opening a link for the app (`claude://login/…`).
+//! Windows starts a short-lived copy of the app with the link on its command line; that copy
+//! hands the link to the app's DEFAULT window, which ignores it. Tandem watches for that
+//! process, reads the link, and hands it to the right window too.
 
+use crate::apps::{App, Install};
 use crate::config::Profile;
 use crate::launch;
 use crate::procs;
@@ -14,15 +16,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// Only sign-in links are ever redirected; every other `claude://` link stays with the main window.
-pub fn is_login_link(url: &str) -> bool {
-    let l = url.to_ascii_lowercase();
-    l == "claude://login" || l.starts_with("claude://login/") || l.starts_with("claude://login?")
-}
-
 /// A sign-in link from a launch Windows made. Tandem's own launches always carry
 /// `--user-data-dir`, so they are never picked up.
-pub fn link_from_launch(command_line: &str) -> Option<String> {
+pub fn link_from_launch(app: &dyn App, command_line: &str) -> Option<String> {
     let args = procs::split_command_line(command_line);
     if args
         .iter()
@@ -30,24 +26,21 @@ pub fn link_from_launch(command_line: &str) -> Option<String> {
     {
         return None;
     }
-    procs::claude_link(&args).filter(|u| is_login_link(u))
+    procs::link_in(&args, app.link_scheme()).filter(|u| app.is_sign_in_link(u))
 }
 
 pub struct Catcher {
+    app: &'static dyn App,
     known: HashSet<u32>,
     names: Vec<String>,
 }
 
 impl Catcher {
-    pub fn new() -> Catcher {
-        Catcher::watching(&["claude.exe", "claude-desktop.exe"])
-    }
-
-    /// Watch processes with these file names (tests use a stand-in).
-    pub fn watching(names: &[&str]) -> Catcher {
+    pub fn new(app: &'static dyn App) -> Catcher {
         Catcher {
+            app,
             known: procs::snapshot().into_iter().map(|p| p.pid).collect(),
-            names: names.iter().map(|n| n.to_ascii_lowercase()).collect(),
+            names: app.exe_names().iter().map(|n| n.to_ascii_lowercase()).collect(),
         }
     }
 
@@ -61,18 +54,15 @@ impl Catcher {
             if !self.known.insert(p.pid) || !self.names.contains(&p.exe.to_ascii_lowercase()) {
                 continue;
             }
-            if let Some(url) = procs::command_line(p.pid).as_deref().and_then(link_from_launch) {
+            if let Some(url) = procs::command_line(p.pid)
+                .as_deref()
+                .and_then(|c| link_from_launch(self.app, c))
+            {
                 found = Some(url);
             }
         }
         self.known.retain(|pid| live.contains(pid)); // process ids get reused
         found
-    }
-}
-
-impl Default for Catcher {
-    fn default() -> Self {
-        Catcher::new()
     }
 }
 
@@ -83,40 +73,16 @@ pub enum SignIn {
     Unknown,
 }
 
-/// What Claude's own log says, last word wins. Returns the time of the deciding line too.
-pub fn state_from_log(text: &str) -> (SignIn, Option<String>) {
-    let mut state = (SignIn::Unknown, None);
-    for line in text.lines() {
-        let s = if line.contains("account active and logged in") || line.contains("left the sign in pages") {
-            SignIn::SignedIn
-        } else if line.contains("at the login page") {
-            SignIn::SignedOut
-        } else {
-            continue;
-        };
-        let when = line
-            .get(..19)
-            .filter(|t| t.as_bytes().get(4) == Some(&b'-'))
-            .map(str::to_string);
-        state = (s, when);
-    }
-    state
-}
-
-pub fn log_file(data_dir: &Path) -> PathBuf {
-    data_dir.join(r"logs\main.log")
-}
-
-/// The account's last known sign-in state, from the tail of its log.
-pub fn sign_in_state(data_dir: &Path) -> (SignIn, Option<String>) {
-    let Ok(mut f) = std::fs::File::open(log_file(data_dir)) else {
+/// The account's last known sign-in state, from the tail of the app's log, if it keeps one.
+pub fn sign_in_state(app: &dyn App, data_dir: &Path) -> (SignIn, Option<String>) {
+    let Some(Ok(mut f)) = app.log_file(data_dir).map(std::fs::File::open) else {
         return (SignIn::Unknown, None);
     };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     let _ = f.seek(SeekFrom::Start(len.saturating_sub(1 << 20)));
     let mut bytes = Vec::new();
     let _ = f.read_to_end(&mut bytes);
-    state_from_log(&String::from_utf8_lossy(&bytes))
+    app.sign_in_from_log(&String::from_utf8_lossy(&bytes))
 }
 
 /// Reads only what a log gains after it was opened.
@@ -163,16 +129,18 @@ pub enum Progress {
     LinkPassedOn,
 }
 
-/// Wait for the account to sign in, passing any browser sign-in link to its window.
+/// Wait for the account to sign in, passing any browser sign-in link to its window. Signed in
+/// is what the app's log says, or (for an app without one) the app recording who signed in.
 pub fn wait_for_sign_in(
-    alias: &Path,
+    app: &'static dyn App,
+    install: &Install,
     profile: &Profile,
     timeout: Duration,
     stop: &AtomicBool,
     mut progress: impl FnMut(Progress),
 ) -> Result<Outcome> {
-    let mut catcher = Catcher::new();
-    let mut log = LogFollower::new(log_file(&profile.data_dir));
+    let mut catcher = app.link_scheme().map(|_| Catcher::new(app));
+    let mut log = app.log_file(&profile.data_dir).map(LogFollower::new);
     let start = Instant::now();
     let mut last_look = Instant::now();
     let mut seen_window = false;
@@ -180,16 +148,20 @@ pub fn wait_for_sign_in(
         if stop.load(Ordering::Relaxed) {
             return Ok(Outcome::Stopped);
         }
-        if let Some(url) = catcher.poll() {
-            launch::forward_link(alias, profile, &url)?;
+        if let Some(url) = catcher.as_mut().and_then(Catcher::poll) {
+            launch::forward_link(app, install, profile, &url)?;
             progress(Progress::LinkPassedOn);
         }
         if last_look.elapsed() >= Duration::from_millis(700) {
             last_look = Instant::now();
-            if state_from_log(&log.read_new()).0 == SignIn::SignedIn {
+            let signed_in = match log.as_mut() {
+                Some(l) => app.sign_in_from_log(&l.read_new()).0 == SignIn::SignedIn,
+                None => app.identity(profile).is_some(),
+            };
+            if signed_in {
                 return Ok(Outcome::SignedIn);
             }
-            match launch::find(Some(profile)) {
+            match launch::find(app, Some(profile)) {
                 Some(_) => seen_window = true,
                 // Give a freshly started window time to appear before calling it closed.
                 None if seen_window || start.elapsed() > Duration::from_secs(60) => return Ok(Outcome::WindowClosed),
@@ -206,47 +178,24 @@ pub fn wait_for_sign_in(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_sign_in_links_are_taken() {
-        assert!(is_login_link("claude://login/google-auth?code=abc&state=def"));
-        assert!(is_login_link("CLAUDE://LOGIN/magic-link#x"));
-        assert!(!is_login_link("claude://claude.ai/new?q=hello"));
-        assert!(!is_login_link("claude://loginx/evil"));
-    }
+    use crate::apps::claude::CLAUDE;
 
     #[test]
     fn takes_links_only_from_windows_own_launch() {
         let windows =
             r#""C:\Program Files\WindowsApps\Claude_6\app\Claude.exe" -- "claude://login/google-auth?code=1""#;
         assert_eq!(
-            link_from_launch(windows).as_deref(),
+            link_from_launch(&CLAUDE, windows).as_deref(),
             Some("claude://login/google-auth?code=1")
         );
         let ours = r#""C:\x\claude-desktop.exe" --user-data-dir=C:\p\data -- claude://login/google-auth?code=1"#;
-        assert_eq!(link_from_launch(ours), None);
+        assert_eq!(link_from_launch(&CLAUDE, ours), None);
         let other = r#""C:\Program Files\WindowsApps\Claude_6\app\Claude.exe" -- "claude://claude.ai/new""#;
-        assert_eq!(link_from_launch(other), None);
+        assert_eq!(link_from_launch(&CLAUDE, other), None);
         assert_eq!(
-            link_from_launch(r#""C:\Program Files\WindowsApps\Claude_6\app\Claude.exe""#),
+            link_from_launch(&CLAUDE, r#""C:\Program Files\WindowsApps\Claude_6\app\Claude.exe""#),
             None
         );
-    }
-
-    #[test]
-    fn reads_state_from_claude_log() {
-        let signed_in = "2026-11-29 03:14:24 [info] [account] User is logged out, skipping account ID wait\n\
-                         2026-11-29 03:14:24 [info] [signin] window 1 left the sign in pages\n\
-                         2026-11-29 03:14:25 [info] claude.ai account active and logged in\n";
-        assert_eq!(
-            state_from_log(signed_in),
-            (SignIn::SignedIn, Some("2026-11-29 03:14:25".into()))
-        );
-        let out = "2026-11-29 01:44:20 [info] [signin] window 1 at the login page (stepUp: no)\n";
-        assert_eq!(state_from_log(out).0, SignIn::SignedOut);
-        assert_eq!(state_from_log("nothing here").0, SignIn::Unknown);
-        let back_out = format!("{signed_in}2026-11-30 09:00:00 [info] [signin] window 1 at the login page\n");
-        assert_eq!(state_from_log(&back_out).0, SignIn::SignedOut);
     }
 
     #[test]
