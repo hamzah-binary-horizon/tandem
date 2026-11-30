@@ -1,0 +1,19 @@
+# Dependabot: weekly pull requests for outdated Rust crates and GitHub Actions.
+# (Security fixes come as soon as an advisory is published, separately from this schedule.)
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      rust:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
