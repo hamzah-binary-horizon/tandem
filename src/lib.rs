@@ -1,6 +1,6 @@
 //! Tandem: run several Claude Desktop accounts side by side on Windows.
 //!
-//! Each extra account is Claude Desktop started through its own Store alias with its own
+//! Each extra account is Claude Desktop started through its app alias with its own
 //! `--user-data-dir` (sign-in, settings) and `CLAUDE_CONFIG_DIR` (Claude Code settings).
 //! The main account's folders are only ever read.
 

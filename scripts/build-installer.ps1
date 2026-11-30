@@ -46,7 +46,7 @@ try {
 
 **Download ``Tandem-$version-setup.exe`` below** and run it. No admin needed.
 If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the installer isn't code-signed yet).
-Needs Claude Desktop from the Microsoft Store.
+Needs [Claude Desktop](https://claude.ai/download).
 
 [What's new]($repo/blob/v$version/CHANGELOG.md)
 "@ | Set-Content (Join-Path $dist 'RELEASE_NOTES.md') -Encoding utf8

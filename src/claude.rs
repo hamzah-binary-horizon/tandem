@@ -1,4 +1,4 @@
-//! Finding Claude Desktop: its launch alias and its Store package.
+//! Finding Claude Desktop: its launch alias and its app package.
 
 use crate::paths;
 use anyhow::{Result, bail};
@@ -35,7 +35,7 @@ pub fn find() -> Result<Install> {
     // The alias is a special link; symlink_metadata sees it without trying to open it.
     if std::fs::symlink_metadata(&alias).is_err() {
         bail!(
-            "Claude Desktop isn't installed for this user (no {}). Install it from the Microsoft Store.",
+            "Claude Desktop isn't installed for this user (no {}). Install it from claude.ai/download.",
             alias.display()
         );
     }

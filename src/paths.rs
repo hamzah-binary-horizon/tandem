@@ -3,7 +3,7 @@
 use anyhow::{Result, anyhow, bail};
 use std::path::{Path, PathBuf};
 
-/// Claude Desktop's Store package family.
+/// Claude Desktop's app package family (claude.ai/download installs this package).
 pub const CLAUDE_FAMILY: &str = "Claude_pzs8sxrjxfjjc";
 
 fn env_dir(var: &str) -> Result<PathBuf> {
@@ -37,7 +37,7 @@ pub fn icons_dir() -> Result<PathBuf> {
     Ok(tandem_home()?.join("icons"))
 }
 
-/// Claude's app execution alias. Launching through it keeps the Store package identity.
+/// Claude's app execution alias. Launching through it keeps the app package identity.
 /// Tests point `TANDEM_CLAUDE_ALIAS` at a stand-in program instead.
 pub fn claude_alias() -> Result<PathBuf> {
     match env_dir("TANDEM_CLAUDE_ALIAS") {

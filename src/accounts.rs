@@ -716,7 +716,7 @@ pub fn checks() -> Vec<Check> {
                 i.full_name.is_some(),
                 match i.version() {
                     Some(ver) => format!("Claude {ver}"),
-                    None => "Couldn't read Claude's Store package".into(),
+                    None => "Couldn't read Claude's app package".into(),
                 },
             );
             add(
