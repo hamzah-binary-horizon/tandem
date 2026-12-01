@@ -9,7 +9,7 @@ use crate::apps::{self, App};
 use crate::config::{self, AppSettings, Config, MARKER, OWN_COLOR, Profile};
 use crate::identity::Identity;
 use crate::signin::{self, SignIn};
-use crate::{icon, launch, paths, procs, recycle, shortcut, taskbar};
+use crate::{icon, launch, links, paths, procs, recycle, shortcut, taskbar};
 use anyhow::{Context, Result, anyhow, bail};
 use std::path::{Path, PathBuf};
 
@@ -115,6 +115,18 @@ fn running(p: &Profile) -> Option<procs::Instance> {
     } else {
         launch::find(app, Some(p))
     }
+}
+
+/// Offer Tandem to Windows for opening apps' links (see `links`), with this copy's
+/// `tandem-open`. Test copies (`TANDEM_HOME`) never touch the registry.
+pub fn offer_link_handling() -> Result<()> {
+    if std::env::var_os("TANDEM_HOME").is_some() {
+        return Ok(());
+    }
+    let opener = opener_exe()?;
+    let me = std::env::current_exe()?;
+    let tray = me.with_file_name("tandem-tray.exe");
+    links::register(&opener, if tray.exists() { &tray } else { &me })
 }
 
 /// `tandem-open.exe`, which shortcuts run. It sits next to whichever Tandem program is running.
@@ -638,6 +650,17 @@ pub fn set_stays_in_tray(on: bool) -> Result<()> {
     cfg.save(&file)
 }
 
+/// Did you say "Not now" to setting up links?
+pub fn links_prompt_dismissed() -> bool {
+    load().ok().and_then(|(c, _)| c.links_prompt_dismissed).unwrap_or(false)
+}
+
+pub fn dismiss_links_prompt() -> Result<()> {
+    let (mut cfg, file) = load()?;
+    cfg.links_prompt_dismissed = Some(true);
+    cfg.save(&file)
+}
+
 // ------------------------------------------------------------------ move
 
 /// Give an account's folders a proper home: `profiles\<app>\<its name>`. Adopted folders move
@@ -860,6 +883,20 @@ pub fn checks() -> Vec<Check> {
             "tandem-open.exe is missing".into()
         },
     );
+    for app in apps::all() {
+        if app.link_scheme().is_none() || app.find().is_err() {
+            continue;
+        }
+        let name = app.name();
+        add(
+            links::is_handler(app),
+            if links::is_handler(app) {
+                format!("{name} links from your browser open in the window you're using")
+            } else {
+                format!("{name} links from your browser open in {name}'s default window (Settings → General → Links)")
+            },
+        );
+    }
     let cfg = match cfg {
         Ok(c) => c,
         Err(e) => {

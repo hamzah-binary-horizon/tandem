@@ -278,6 +278,11 @@ function renderAddProgress(box) {
       addFlow.email ? el("p", { class: "body-large" }, addFlow.email) : null,
       el("p", { class: "body-medium supporting" }, (addFlow.named ? "Tandem named it after the account; change that any time from its ⋯ menu. " : "") +
         "From now on it opens already signed in."),
+      linkState && linkState.apps.length && !linkState.on
+        ? el("div", { class: "tip links-tip", id: "links-tip" },
+          el("span", { class: "t body-medium" }, `One more thing: so connectors you set up in your browser come back to this window, let Tandem open ${linkState.apps.join(" and ")} links.`),
+          btn("tonal", "Set up", null, setUpLinks))
+        : null,
       el("div", { class: "actions" }, btn("text", "Done", null, closeDialog), btn("filled", `Show ${a.name}`, null, () => { openIt(a); closeDialog(); })));
     return;
   }
@@ -437,6 +442,7 @@ async function loadInfo(showChecking) {
   document.getElementById("versions").textContent = `Version ${info.version}` + (info.apps.length ? ` · works with ${info.apps.join(", ")}` : "");
   document.getElementById("autostart").checked = info.autostart;
   showTraySetting(info.stay_in_tray);
+  loadLinks();
   checks.replaceChildren(...info.checks.map((c) =>
     el("div", { class: "item check-i" },
       el("span", { class: "lead i " + (c.ok ? "ok" : "no"), "aria-label": c.ok ? "OK" : "Problem" }, c.ok ? ICON.check : ICON.error),
@@ -471,6 +477,61 @@ document.getElementById("autostart").addEventListener("change", async (e) => {
   toast(on ? "Tandem will start with Windows." : "Tandem won't start with Windows.");
 });
 
+/** Whether Windows opens apps' links with Tandem: { apps, on, dismissed }, once known. */
+let linkState = null;
+
+/** Open Windows' Default apps, where Tandem is chosen for the links. */
+async function setUpLinks() {
+  await attempt(() => invoke("choose_link_handler"));
+}
+
+/** Suggest setting up links: once there's an account to need it, until it's on or put off. */
+function renderLinksBanner() {
+  const b = document.getElementById("links-banner");
+  const st = linkState;
+  const show = !!st && st.apps.length > 0 && !st.on && !st.dismissed && allAccounts.some((a) => !a.main);
+  b.hidden = !show;
+  if (!show) { b.replaceChildren(); return; }
+  if (b.childElementCount) return;
+  const names = st.apps.join(" and ");
+  b.append(
+    el("span", { class: "i", "aria-hidden": "true" }, ""),
+    el("span", { class: "text" },
+      el("span", { class: "title-medium" }, "Open links in the right window"),
+      el("span", { class: "body-medium" }, `Connectors and sign-ins you finish in your browser come back to the ${names} window you started them in. It takes one setting in Windows.`)),
+    el("span", { class: "banner-actions" },
+      btn("text", "Not now", null, async () => {
+        await attempt(() => invoke("dismiss_links_prompt"));
+        if (linkState) linkState.dismissed = true;
+        renderLinksBanner();
+        toast("You can set this up any time in Settings → General.");
+      }),
+      btn("filled", "Set up", null, setUpLinks)));
+}
+
+/** Whether Windows opens apps' links (sign-ins, connectors) with Tandem, and the way to set it up. */
+async function loadLinks() {
+  const st = await invoke("links_status").catch(() => null);
+  const changed = st?.on !== linkState?.on;
+  linkState = st;
+  renderLinksBanner();
+  // The sign-in finished screen asks too: drop its card once links are set up.
+  if (changed && addFlow && addFlow.stage === "done") dlg?.render();
+  const help = document.getElementById("links-help");
+  const btn = document.getElementById("links-btn");
+  if (!st || !st.apps.length) { document.getElementById("links-item").hidden = true; return; }
+  const names = st.apps.join(" and ");
+  help.textContent = st.on
+    ? `On. When your browser hands back a sign-in or a connector, it opens in the ${names} window you were using`
+    : `Off: links from your browser open in ${names}'s default window. Click Set up, then choose Tandem for ${st.apps.map((n) => n.toUpperCase()).join(" and ")} links`;
+  btn.hidden = st.on;
+}
+
+document.getElementById("links-btn").addEventListener("click", setUpLinks);
+
+// Back from Windows' Default apps: show what was chosen.
+window.addEventListener("focus", () => loadLinks());
+
 // ------------------------------------------------------------------ data and events
 
 async function refresh() {
@@ -482,6 +543,7 @@ async function refresh() {
   signing = cur;
   renderApps();
   showApp();
+  loadLinks();
 }
 
 listen("accounts-changed", () => refresh());

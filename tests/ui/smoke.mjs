@@ -47,6 +47,8 @@ const env = {
   TANDEM_CLAUDE_ALIAS: exe.fake,
   TANDEM_MAIN_CLAUDE_JSON: join(tmp, "main.claude.json"),
   TANDEM_TEST_INSTANCE: "1",
+  // Links aren't set up on this "PC", whatever the real one chose.
+  TANDEM_LINKS_HANDLER: "off",
   FAKE_CLAUDE_MS: "300",
   WEBVIEW2_USER_DATA_FOLDER: join(tmp, "webview"),
   TANDEM_DEVTOOLS_PORT: String(port),
@@ -253,6 +255,31 @@ try {
     assert(rows[rows.length - 1].endsWith(String(rows.length)), "numbered (across apps) for the 1–9 keys: " + rows[rows.length - 1]);
     const heads = await f.js(`return [...document.querySelectorAll(".app-h")].map(h => h.textContent.trim());`);
     assert(heads.join(",") === (twoApps ? "CClaude,SSample" : ""), `app headings: ${heads.join(",")}`);
+  });
+
+  await check("the signed-in screen suggests setting up links", async () => {
+    await s.js(`openAdd(); addFlow = { account: allAccounts.find((a) => !a.main), stage: "done", email: "pat@example.com" }; dlg.render();`);
+    await s.until(`return !!document.getElementById("links-tip")`, "the links card on the signed-in screen");
+    const tip = await s.js(text("#links-tip"));
+    assert(tip.includes("Claude links") && tip.includes("Set up"), `card: ${tip}`);
+    await s.js(`closeDialog();`);
+  });
+
+  await check("suggests setting up links until you say Not now, and remembers", async () => {
+    await s.until(`return !document.getElementById("links-banner").hidden`, "the links banner");
+    const banner = await s.js(text("#links-banner"));
+    assert(banner.includes("Open links in the right window") && banner.includes("Set up") && banner.includes("Not now"), `banner: ${banner}`);
+    await s.js(`go("general");`);
+    await s.until(`return !document.getElementById("links-btn").hidden`, "Set up on the General page");
+    const help = await s.js(text("#links-help"));
+    assert(help.startsWith("Off"), `General says: ${help}`);
+    await s.js(`go("accounts");`);
+    await s.js(click("#links-banner button", "Not now"));
+    await s.until(`return document.getElementById("links-banner").hidden`, "the banner gone");
+    assert(readFileSync(join(home, "tandem.toml"), "utf8").includes("links_prompt_dismissed = true"), "tandem.toml doesn't remember Not now");
+    await s.js(`refresh();`);
+    await new Promise((r) => setTimeout(r, 800));
+    assert(await s.js(`return document.getElementById("links-banner").hidden`), "the banner came back");
   });
 
   await check("Tandem can stop staying in the tray (and then can't start with Windows)", async () => {

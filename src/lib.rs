@@ -11,6 +11,7 @@ pub mod config;
 pub mod icon;
 pub mod identity;
 pub mod launch;
+pub mod links;
 pub mod paths;
 pub mod procs;
 pub mod recycle;

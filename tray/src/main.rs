@@ -9,7 +9,7 @@ use tandem::apps::{self, App, Install};
 use tandem::config::{self, Config, Profile};
 use tandem::identity::{self, Identity};
 use tandem::signin::{self, Outcome, Progress, SignIn};
-use tandem::{accounts, launch, paths, taskbar};
+use tandem::{accounts, launch, links, paths, taskbar};
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::{Effect, EffectsBuilder};
@@ -553,6 +553,49 @@ async fn app_info(app: AppHandle) -> Res<AppInfo> {
     .await
 }
 
+#[derive(Serialize)]
+struct LinksView {
+    /// The apps whose links Tandem can open in the right window ("Claude").
+    apps: Vec<&'static str>,
+    /// Windows opens all of them with Tandem.
+    on: bool,
+    /// You said "Not now" to setting it up: don't suggest it again (Settings → General still has it).
+    dismissed: bool,
+}
+
+/// Does Windows open apps' links with Tandem?
+#[tauri::command]
+async fn links_status() -> Res<LinksView> {
+    blocking(|| {
+        let with_links: Vec<_> = apps::all()
+            .into_iter()
+            .filter(|a| a.link_scheme().is_some() && a.find().is_ok())
+            .collect();
+        Ok(LinksView {
+            on: !with_links.is_empty() && with_links.iter().all(|a| links::is_handler(*a)),
+            apps: with_links.iter().map(|a| a.name()).collect(),
+            dismissed: accounts::links_prompt_dismissed(),
+        })
+    })
+    .await
+}
+
+/// Open Windows' Default apps on Tandem, where you choose it for apps' links (only you can).
+#[tauri::command]
+async fn choose_link_handler() -> Res<()> {
+    blocking(|| {
+        accounts::offer_link_handling()?;
+        links::open_settings()
+    })
+    .await
+}
+
+/// "Not now" to setting up links.
+#[tauri::command]
+async fn dismiss_links_prompt() -> Res<()> {
+    blocking(accounts::dismiss_links_prompt).await
+}
+
 /// Keep Tandem in the tray when its window closes, or not. Without the tray there is nothing
 /// to start with Windows, so that goes off too. Returns the new setting.
 #[tauri::command]
@@ -920,6 +963,9 @@ fn main() {
             app_info,
             set_autostart,
             set_stay_in_tray,
+            links_status,
+            choose_link_handler,
+            dismiss_links_prompt,
             open_settings,
             fit_flyout,
             hide_flyout,
@@ -937,6 +983,8 @@ fn main() {
             let h = handle.clone();
             std::thread::spawn(move || {
                 accounts::repair_shortcuts();
+                // Keep Windows' offer of Tandem for apps' links pointing at this copy.
+                let _ = accounts::offer_link_handling();
                 if let Ok((cfg, _)) = accounts::load() {
                     for p in &cfg.profiles {
                         if apps::of(p).is_ok_and(|a| launch::find(a, Some(p)).is_none()) {

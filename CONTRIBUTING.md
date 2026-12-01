@@ -24,6 +24,7 @@ cargo run -- list              # the CLI
 | `src/apps/` | The apps Tandem works with, behind one `App` interface. `claude.rs` is Claude Desktop; `sample.rs` is a stand-in that only exists in tests |
 | `src/accounts.rs` | Everything you can do to an account, for any app; shared by the CLI and the tray app |
 | `src/signin.rs` | Catches an app's sign-in link and passes it to the right window |
+| `src/links.rs` | Opens apps' links (`claude://…`) in the window you used last, once you choose Tandem for them in Windows' Default apps; and offering Tandem for them (registry, this user only). `tray/installer-hooks.nsh` takes the offer back on uninstall |
 | `src/taskbar.rs` | Each account's own taskbar button, and pinning |
 | `src/config.rs` | The settings file (`tandem.toml`). It only grows, so older and newer Tandems read the same file |
 | `src/paths.rs` | Where things live, and the folders Tandem must never touch |
@@ -56,6 +57,7 @@ Test hooks are environment variables:
 | `TANDEM_MAIN_CLAUDE_JSON` | Who Claude's default window is signed in as |
 | `TANDEM_SAMPLE_APP` | Turns on the test-only sample app, started as this program |
 | `TANDEM_TEST_INSTANCE` | Allows a second copy of the app |
+| `TANDEM_LINKS_HANDLER` | `on` or `off`: whether Windows opens apps' links with Tandem, whatever this PC chose |
 | `TANDEM_DEVTOOLS_PORT` | Opens WebView2's DevTools port, so a test can drive the pages |
 
 ## Adding an app
@@ -69,7 +71,7 @@ Tandem's core (accounts, folders, shortcuts, taskbar buttons and pins, the sign-
 | `default_data_dir`, `protected_dirs` | Its own folders, which Tandem never writes to |
 | `exe_names`, `is_own_process` | `claude.exe`, run from WindowsApps (not Claude Code's) |
 | `account_env`, `config_folder_name` | `CLAUDE_CONFIG_DIR`, in `claude-config` |
-| `link_scheme`, `is_sign_in_link`, `sign_in_steps` | `claude://login/…`, and what to tell people |
+| `link_scheme`, `is_sign_in_link`, `sign_in_steps` | `claude`, `claude://login/…`, and what to tell people. An app with a `link_scheme` gets its links opened in the right window (add its class to `tray/installer-hooks.nsh`) |
 | `identity`, `default_identity` | Who is signed in, from `.claude.json` (optional) |
 | `log_file`, `sign_in_from_log` | Its log, for signed in or out (optional) |
 
