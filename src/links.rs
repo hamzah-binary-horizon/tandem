@@ -322,11 +322,16 @@ pub fn is_handler(app: &dyn App) -> bool {
     }
     let id = prog_id(app);
     let base = format!(r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}");
-    // Newer Windows 11 keeps the choice in UserChoiceLatest.
-    ["UserChoiceLatest", "UserChoice"]
-        .iter()
-        .find_map(|k| read(&format!(r"{base}\{k}"), "ProgId"))
-        .is_some_and(|p| p.eq_ignore_ascii_case(&id))
+    // Newer Windows 11 keeps the choice in UserChoiceLatest, as the "ProgId" value of a subkey
+    // that is itself named ProgId (the value on UserChoiceLatest is empty); older ones in UserChoice.
+    [
+        r"UserChoiceLatest\ProgId",
+        "UserChoiceLatest",
+        "UserChoice",
+    ]
+    .iter()
+    .find_map(|k| read(&format!(r"{base}\{k}"), "ProgId").filter(|p| !p.is_empty()))
+    .is_some_and(|p| p.eq_ignore_ascii_case(&id))
 }
 
 /// The program Tandem is offered with for this app's links, if it is.

@@ -166,20 +166,40 @@ pub struct Instance {
 /// Every running copy of an app.
 pub fn instances(app: &dyn App) -> Vec<Instance> {
     let names = app.exe_names();
-    snapshot()
+    let found: Vec<(Instance, bool)> = snapshot()
         .into_iter()
         .filter(|p| names.iter().any(|n| n.eq_ignore_ascii_case(&p.exe)))
         .filter_map(|p| {
             let args = split_command_line(&command_line(p.pid)?);
-            if !app.is_own_process(&args) || is_helper(&args) || link_in(&args, app.link_scheme()).is_some() {
-                return None; // something else of that name, a helper process, or a link hand-off
+            if !app.is_own_process(&args) || is_helper(&args) {
+                return None; // something else of that name, or a helper process
             }
-            Some(Instance {
-                pid: p.pid,
-                user_data_dir: user_data_dir(&args),
-            })
+            let from_link = link_in(&args, app.link_scheme()).is_some();
+            Some((
+                Instance {
+                    pid: p.pid,
+                    user_data_dir: user_data_dir(&args),
+                },
+                from_link,
+            ))
         })
-        .collect()
+        .collect();
+    // A process started by a link is a hand-off to a copy that is already running that folder,
+    // unless nothing else runs it: then Windows started the app with that link and it *is* the
+    // window (its command line keeps the link for as long as it lives).
+    let same_dir = |a: &Instance, b: &Instance| match (&a.user_data_dir, &b.user_data_dir) {
+        (None, None) => true,
+        (Some(x), Some(y)) => paths::same_path(x, y),
+        _ => false,
+    };
+    let mut out: Vec<Instance> = Vec::new();
+    for (inst, from_link) in &found {
+        let owned_elsewhere = *from_link && found.iter().any(|(o, l)| !*l && same_dir(o, inst));
+        if !owned_elsewhere && !out.iter().any(|o| same_dir(o, inst)) {
+            out.push(inst.clone());
+        }
+    }
+    out
 }
 
 /// The copy of an app running on this folder.
