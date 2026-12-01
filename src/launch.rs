@@ -91,10 +91,10 @@ pub fn open(app: &dyn App, install: &Install, profile: Option<&Profile>) -> Resu
     Ok(Opened::Started)
 }
 
-/// Hand a link (a sign-in) to one account's window.
+/// Hand a link (a sign-in, a connector's) to one account's window.
 pub fn forward_link(app: &dyn App, install: &Install, profile: &Profile, url: &str) -> Result<()> {
     let mut c = command(app, install, Some(profile));
     c.arg("--").arg(url);
-    c.spawn().context("passing the sign-in link to the account's window")?;
+    c.spawn().context("passing the link to the account's window")?;
     Ok(())
 }

@@ -24,6 +24,8 @@ Works with Claude Desktop today; built to take more apps.</p>
 
 That's it. The new account opens in its own window and stays signed in. Your usual Claude keeps working exactly as before.
 
+**One more setting, once:** after your first account signs in, Tandem asks you to let it open Claude links. Click **Set up** and choose Tandem for CLAUDE links in Windows. Connectors (and sign-ins) you finish in the browser then come back to the window you started them in. (Skipped it? It's in **Settings → General → Links**.)
+
 > Windows may say "Windows protected your PC" because the installer isn't code-signed yet. Click **More info → Run anyway**.
 
 ## Everyday use
@@ -42,7 +44,8 @@ Removing an account moves its folder to the Recycle Bin, so you can change your 
 
 - **Each account is the app's own program**, started with its own data folder (`--user-data-dir`). Tandem doesn't modify or patch the app. With Claude, each account also gets its own Claude Code folder (`CLAUDE_CONFIG_DIR`).
 - **Each account has its own taskbar button**, which you can pin; it lights up when that account is open.
-- **Signing in:** when a browser sign-in hands back to the app (Claude's "Open Claude" link), the link goes to the app's default window. Tandem catches that hand-off and passes the link to the window that is signing in. It only does this for sign-in links (Claude: `claude://login/…`).
+- **Signing in:** when a browser sign-in hands back to the app (Claude's "Open Claude" link), the link goes to the app's default window. Tandem catches that hand-off and passes the link to the window that is signing in. It only does this for sign-in links (Claude: `claude://login/…`, and single sign-on).
+- **Links open in the window you're using:** sign-ins and connectors you finish in the browser come back as a link (Claude's "Open Claude", `claude://…`), and Windows gives those to the app's default window. Choose Tandem for these links once (**Settings → General → Links**, then pick Tandem in Windows' Default apps) and Tandem hands each one to the window you were last using, account or default. Nothing has to be running for this. Uninstalling Tandem gives the links back to the app.
 - **Each app's default window is left alone.** Tandem only reads its folder (with Claude, to show which email is signed in).
 - **Where things live:** accounts in `%LOCALAPPDATA%\Tandem\profiles\<app>`, settings in `%LOCALAPPDATA%\Tandem\tandem.toml`.
 
@@ -55,6 +58,7 @@ tandem list                 accounts by app, emails, open or not
 tandem add [name] [--app]   new account (Claude names it after its organisation if you leave the name out)
 tandem open <name|main>     open or bring to front ("main" is Claude's default window, "<app>:main" another app's)
 tandem remove <name>        to the Recycle Bin
+tandem links [--off]        open links in the window you're using (or stop)
 tandem doctor               health checks
 ```
 

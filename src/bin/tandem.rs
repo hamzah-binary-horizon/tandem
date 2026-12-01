@@ -11,6 +11,7 @@ use tandem::apps::{self, App};
 use tandem::config::Profile;
 use tandem::identity;
 use tandem::launch::{self, Opened};
+use tandem::links;
 use tandem::signin::{self, Outcome, SignIn};
 
 #[derive(Parser)]
@@ -92,6 +93,13 @@ enum Cmd {
         #[arg(long)]
         no_start: bool,
     },
+    /// Open apps' links (sign-ins, connectors) in the window you're using: offers Tandem to
+    /// Windows and opens Default apps, where you choose it
+    Links {
+        /// Take Tandem's offer back; links go to the app's default window again
+        #[arg(long)]
+        off: bool,
+    },
     /// Check that the apps and Tandem are set up correctly
     Doctor,
 }
@@ -125,6 +133,7 @@ fn main() {
             no_desktop,
             no_start,
         } => shortcuts(&name, !no_desktop, !no_start),
+        Cmd::Links { off } => link_handling(off),
         Cmd::Doctor => doctor(),
     };
     if let Err(e) = r {
@@ -363,6 +372,26 @@ fn remove(name: &str, keep_files: bool, yes: bool) -> Result<()> {
     }
     for line in accounts::remove(&p.id, keep_files)? {
         println!("✓ {line}");
+    }
+    Ok(())
+}
+
+fn link_handling(off: bool) -> Result<()> {
+    if off {
+        links::unregister()?;
+        println!("✓ Links go to each app's default window again");
+        return Ok(());
+    }
+    let with_links: Vec<_> = apps::all().into_iter().filter(|a| a.link_scheme().is_some()).collect();
+    if with_links.iter().all(|a| links::is_handler(*a)) {
+        println!("✓ Links already open in the window you're using");
+        return Ok(());
+    }
+    accounts::offer_link_handling()?;
+    links::open_settings()?;
+    for a in &with_links {
+        let scheme = a.link_scheme().unwrap_or_default().to_uppercase();
+        println!("In the window that opened, set {scheme} links to Tandem.");
     }
     Ok(())
 }

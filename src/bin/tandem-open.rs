@@ -1,6 +1,9 @@
 //! `tandem-open <account>`: what the shortcuts run. No console window; errors show as a message box.
 //! `<account>` is an account's id, "main" (Claude's default window) or "<app>:main".
 //!
+//! `tandem-open --link <url>`: what Windows runs for an app's links (`claude://…`) once you choose
+//! Tandem for them in Default apps. The link goes to the window of that app you used last.
+//!
 //! `tandem-open --pin <account>`: asks Windows to pin the account to the taskbar (the tray app runs
 //! this). Its exit code says how it went: see `taskbar::PinOutcome`.
 #![windows_subsystem = "windows"]
@@ -9,7 +12,7 @@ use anyhow::{Result, anyhow};
 use std::time::Duration;
 use tandem::config::Profile;
 use tandem::taskbar::{self, PinOutcome};
-use tandem::{accounts, apps, launch};
+use tandem::{accounts, apps, launch, links};
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
 use windows::core::{HSTRING, w};
 
@@ -39,8 +42,27 @@ fn pin(key: &str) -> Result<PinOutcome> {
     taskbar::request::pin_current_app()
 }
 
+fn complain(e: &anyhow::Error) {
+    unsafe {
+        MessageBoxW(
+            None,
+            &HSTRING::from(format!("{e:#}")),
+            w!("Tandem"),
+            MB_OK | MB_ICONWARNING,
+        );
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--link") {
+        if let Some(url) = args.get(1)
+            && let Err(e) = links::open(url)
+        {
+            complain(&e);
+        }
+        return;
+    }
     if args.first().map(String::as_str) == Some("--pin") {
         let code = match args.get(1).map(|k| pin(k)) {
             Some(Ok(outcome)) => outcome as i32,
@@ -53,13 +75,6 @@ fn main() {
         std::process::exit(code);
     }
     if let Err(e) = run() {
-        unsafe {
-            MessageBoxW(
-                None,
-                &HSTRING::from(format!("{e:#}")),
-                w!("Tandem"),
-                MB_OK | MB_ICONWARNING,
-            );
-        }
+        complain(&e);
     }
 }

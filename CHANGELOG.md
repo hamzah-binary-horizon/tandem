@@ -4,6 +4,12 @@ All notable changes to Tandem. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Added
+- **Links open in the window you're using.** Connecting a connector (or signing in) in an account's window no longer ends in Claude's default window. Choose Tandem for Claude links once (Settings → General → Links, or `tandem links`), and Tandem hands each link the browser sends back to the Claude window you were last using. Nothing needs to be running. Tandem suggests this after an account signs in, and on the Accounts page until you set it up or say Not now. `tandem links --off` (or uninstalling) gives the links back to Claude.
+
+### Fixed
+- Signing an account in with single sign-on: its link back from the browser now reaches the account's window too.
+
 ## [0.2.0] - 2026-11-30
 
 ### Changed

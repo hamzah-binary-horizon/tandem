@@ -98,6 +98,9 @@ pub struct Config {
     /// Keep running in the tray when its window is closed. Unset: yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stay_in_tray: Option<bool>,
+    /// "Not now" to setting up links (`links`): don't suggest it again. Unset: suggest it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links_prompt_dismissed: Option<bool>,
     /// Every app's default-window settings (Claude's are written as `main_*` above).
     #[serde(default, rename = "app", skip_serializing_if = "BTreeMap::is_empty")]
     pub apps: BTreeMap<String, AppSettings>,
@@ -110,6 +113,7 @@ impl Default for Config {
         Config {
             version: VERSION,
             stay_in_tray: None,
+            links_prompt_dismissed: None,
             main_name: None,
             main_color: None,
             apps: BTreeMap::new(),

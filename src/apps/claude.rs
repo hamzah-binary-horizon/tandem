@@ -123,11 +123,14 @@ impl App for Claude {
         Some("claude")
     }
 
-    /// Only sign-in links are ever redirected; every other `claude://` link stays with the
-    /// default window.
+    /// Sign-in links: Google and email (`claude://login/…`) and single sign-on
+    /// (`claude://claude.ai/sso-callback?…`).
     fn is_sign_in_link(&self, url: &str) -> bool {
         let l = url.to_ascii_lowercase();
-        l == "claude://login" || l.starts_with("claude://login/") || l.starts_with("claude://login?")
+        l == "claude://login"
+            || l.starts_with("claude://login/")
+            || l.starts_with("claude://login?")
+            || l.starts_with("claude://claude.ai/sso-callback?")
     }
 
     fn sign_in_steps(&self) -> Vec<String> {
@@ -352,6 +355,8 @@ mod tests {
         assert!(CLAUDE.is_sign_in_link("CLAUDE://LOGIN/magic-link#x"));
         assert!(!CLAUDE.is_sign_in_link("claude://claude.ai/new?q=hello"));
         assert!(!CLAUDE.is_sign_in_link("claude://loginx/evil"));
+        assert!(CLAUDE.is_sign_in_link("claude://claude.ai/sso-callback?code=abc&state=def"));
+        assert!(!CLAUDE.is_sign_in_link("claude://claude.ai/mcp-auth-callback/x?code=abc"));
     }
 
     #[test]
