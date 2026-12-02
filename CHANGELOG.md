@@ -4,6 +4,12 @@ All notable changes to Tandem. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-01
+
+### Fixed
+- A default window that Windows started from a link (a sign-in or connector callback) now counts as the default window. Before, Tandem ignored it, so opening your default window from its pin gave a second, plain taskbar button.
+- Tandem no longer asks you to set up links when you already have. On newer Windows 11 it read your choice from the wrong place.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added
