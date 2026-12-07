@@ -31,7 +31,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 toml = "1.2.3"
 windows-future = "0.3.2"
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Foundation",
     "UI_Shell",
     "Win32_Foundation",
