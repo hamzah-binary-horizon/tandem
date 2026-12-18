@@ -25,6 +25,7 @@ cargo run -- list              # the CLI
 | `src/accounts.rs` | Everything you can do to an account, for any app; shared by the CLI and the tray app |
 | `src/signin.rs` | Catches an app's sign-in link and passes it to the right window |
 | `src/links.rs` | Opens apps' links (`claude://…`) in the window you used last, once you choose Tandem for them in Windows' Default apps; and offering Tandem for them (registry, this user only). `tray/installer-hooks.nsh` takes the offer back on uninstall |
+| `src/keeper.rs` | Reopens windows an app's update closed, going by the app's log. Runs as `tandem-open --keep` while accounts are open; `tray/installer-hooks.nsh` ends it before installing or uninstalling |
 | `src/taskbar.rs` | Each account's own taskbar button, and pinning |
 | `src/config.rs` | The settings file (`tandem.toml`). It only grows, so older and newer Tandems read the same file |
 | `src/paths.rs` | Where things live, and the folders Tandem must never touch |
@@ -73,7 +74,7 @@ Tandem's core (accounts, folders, shortcuts, taskbar buttons and pins, the sign-
 | `account_env`, `config_folder_name` | `CLAUDE_CONFIG_DIR`, in `claude-config` |
 | `link_scheme`, `is_sign_in_link`, `sign_in_steps` | `claude`, `claude://login/…`, and what to tell people. An app with a `link_scheme` gets its links opened in the right window (add its class to `tray/installer-hooks.nsh`) |
 | `identity`, `default_identity` | Who is signed in, from `.claude.json` (optional) |
-| `log_file`, `sign_in_from_log` | Its log, for signed in or out (optional) |
+| `log_file`, `sign_in_from_log`, `closed_for_update` | Its log, for signed in or out, and for whether an update closed it (optional) |
 
 1. **Check the app first** with `tools\check-app.ps1 -Program <path to its .exe>`. It tries two copies side by side with separate folders, and tells you what to expect. An app that already switches accounts itself doesn't need Tandem.
 2. Add `src/apps/<app>.rs`, list it in `apps::all()`, and give it a logo if it has one.

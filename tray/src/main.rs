@@ -9,7 +9,7 @@ use tandem::apps::{self, App, Install};
 use tandem::config::{self, Config, Profile};
 use tandem::identity::{self, Identity};
 use tandem::signin::{self, Outcome, Progress, SignIn};
-use tandem::{accounts, launch, links, paths, taskbar};
+use tandem::{accounts, keeper, launch, links, paths, taskbar};
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::{Effect, EffectsBuilder};
@@ -993,6 +993,14 @@ fn main() {
                     }
                 }
                 changed(&h);
+                // Accounts already open (say, Tandem was just updated): watch over them again.
+                let open = accounts::everything().is_ok_and(|all| {
+                    all.iter()
+                        .any(|p| p.id != accounts::MAIN && accounts::status(p).running)
+                });
+                if open {
+                    keeper::ensure();
+                }
                 // From then on, keep each account's windows on its own taskbar button. Apps can
                 // make new windows (say, after they update), so look every couple of seconds.
                 loop {

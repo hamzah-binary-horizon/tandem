@@ -4,6 +4,11 @@ All notable changes to Tandem. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
+### Added
+- **Accounts come back after Claude updates.** Claude's updater closes every window and starts only the default one. While an account is open, a small hidden helper now watches and reopens the windows an update closed, once the new version is in (or after 3 minutes). Windows you close yourself stay closed, the helper ends when no account is open, and it records what it reopened in `keeper.log`.
+
 ## [0.3.1] - 2026-12-01
 
 ### Fixed

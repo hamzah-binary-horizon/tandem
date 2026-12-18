@@ -6,13 +6,16 @@
 //!
 //! `tandem-open --pin <account>`: asks Windows to pin the account to the taskbar (the tray app runs
 //! this). Its exit code says how it went: see `taskbar::PinOutcome`.
+//!
+//! `tandem-open --keep`: started by Tandem itself while accounts are open. Opens again the
+//! windows an app's update closes (see `keeper`).
 #![windows_subsystem = "windows"]
 
 use anyhow::{Result, anyhow};
 use std::time::Duration;
 use tandem::config::Profile;
 use tandem::taskbar::{self, PinOutcome};
-use tandem::{accounts, apps, launch, links};
+use tandem::{accounts, apps, keeper, launch, links};
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
 use windows::core::{HSTRING, w};
 
@@ -55,6 +58,10 @@ fn complain(e: &anyhow::Error) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--keep") {
+        keeper::run();
+        return;
+    }
     if args.first().map(String::as_str) == Some("--link") {
         if let Some(url) = args.get(1)
             && let Err(e) = links::open(url)

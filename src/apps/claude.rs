@@ -188,6 +188,13 @@ impl App for Claude {
         }
         state
     }
+
+    /// Claude's updater says so itself. Windows asking it to close for a new package (which
+    /// takes the other windows with it) is logged as "close-app"; a shutdown or restart adds
+    /// ", critical", which doesn't count.
+    fn closed_for_update(&self, text: &str) -> bool {
+        text.contains("beforeQuitForUpdate handler fired") || text.contains("Windows session ending (close-app) ")
+    }
 }
 
 // ------------------------------------------------------------------ who is signed in
@@ -373,6 +380,17 @@ mod tests {
         assert_eq!(CLAUDE.sign_in_from_log("nothing here").0, SignIn::Unknown);
         let back_out = format!("{signed_in}2026-11-30 09:00:00 [info] [signin] window 1 at the login page\n");
         assert_eq!(CLAUDE.sign_in_from_log(&back_out).0, SignIn::SignedOut);
+    }
+
+    #[test]
+    fn knows_an_update_closed_it() {
+        let stealth = "2026-12-17 17:08:04 [info] beforeQuitForUpdate handler fired, going down for update\n";
+        let asked = "2026-12-17 12:48:25 [info] Windows session ending (close-app) - quitting the app\n";
+        assert!(CLAUDE.closed_for_update(stealth));
+        assert!(CLAUDE.closed_for_update(asked));
+        let reboot = "2026-12-12 05:04:22 [info] Windows session ending (close-app, critical) - quitting the app\n";
+        assert!(!CLAUDE.closed_for_update(reboot));
+        assert!(!CLAUDE.closed_for_update("[info] beforeQuit: handler fired, going down\n"));
     }
 
     #[test]

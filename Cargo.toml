@@ -2,7 +2,7 @@
 members = ["tray"]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -54,6 +54,7 @@ windows = { version = "0.62.2", features = [
     "Win32_Storage_Packaging_Appx",
     "Win32_Storage_FileSystem",
     "Win32_System_Console",
+    "Win32_System_SystemInformation",
 ] }
 
 [profile.release]

@@ -71,6 +71,10 @@ pub fn find(app: &dyn App, profile: Option<&Profile>) -> Option<procs::Instance>
 }
 
 pub fn open(app: &dyn App, install: &Install, profile: Option<&Profile>) -> Result<Opened> {
+    // While an account is open, watch for an update closing it.
+    if profile.is_some() {
+        crate::keeper::ensure();
+    }
     if let Some(inst) = find(app, profile) {
         if let Some(h) = procs::main_window(inst.pid) {
             procs::bring_to_front(h);
