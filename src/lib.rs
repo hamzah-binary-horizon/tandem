@@ -10,6 +10,7 @@ pub mod apps;
 pub mod config;
 pub mod icon;
 pub mod identity;
+pub mod keeper;
 pub mod launch;
 pub mod links;
 pub mod paths;

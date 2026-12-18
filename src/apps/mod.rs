@@ -95,6 +95,11 @@ pub trait App: Sync {
         let _ = text;
         (SignIn::Unknown, None)
     }
+    /// Does this stretch of that log say the app is closing so an update can be installed?
+    fn closed_for_update(&self, text: &str) -> bool {
+        let _ = text;
+        false
+    }
 }
 
 /// The app accounts belong to when their settings don't say (version 1 settings).
