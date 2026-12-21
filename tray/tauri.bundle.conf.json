@@ -3,6 +3,6 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "externalBin": ["binaries/tandem-open", "binaries/tandem"]
+    "externalBin": ["binaries/tandem-open", "binaries/tandem", "binaries/tandem-claude"]
   }
 }

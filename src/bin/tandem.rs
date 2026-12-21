@@ -12,6 +12,7 @@ use tandem::config::Profile;
 use tandem::identity;
 use tandem::launch::{self, Opened};
 use tandem::links;
+use tandem::shim;
 use tandem::signin::{self, Outcome, SignIn};
 
 #[derive(Parser)]
@@ -100,6 +101,16 @@ enum Cmd {
         #[arg(long)]
         off: bool,
     },
+    /// Make `claude` (as other apps run it, say `claude mcp add`) use the Claude Code folder of
+    /// the Claude window you used last. Tandem turns this on at every start
+    ClaudeShim {
+        /// Take it off your PATH again
+        #[arg(long)]
+        off: bool,
+        /// Only say whether it's on
+        #[arg(long)]
+        status: bool,
+    },
     /// Check that the apps and Tandem are set up correctly
     Doctor,
 }
@@ -134,6 +145,7 @@ fn main() {
             no_start,
         } => shortcuts(&name, !no_desktop, !no_start),
         Cmd::Links { off } => link_handling(off),
+        Cmd::ClaudeShim { off, status } => claude_shim(off, status),
         Cmd::Doctor => doctor(),
     };
     if let Err(e) = r {
@@ -392,6 +404,19 @@ fn link_handling(off: bool) -> Result<()> {
     for a in &with_links {
         let scheme = a.link_scheme().unwrap_or_default().to_uppercase();
         println!("In the window that opened, set {scheme} links to Tandem.");
+    }
+    Ok(())
+}
+
+fn claude_shim(off: bool, status: bool) -> Result<()> {
+    if status {
+        println!("{}", shim::status()?);
+    } else if off {
+        shim::uninstall()?;
+        println!("✓ `claude` is the real Claude Code again (apps started from now on)");
+    } else {
+        shim::install()?;
+        println!("✓ {}. Apps started from now on use it", shim::status()?);
     }
     Ok(())
 }

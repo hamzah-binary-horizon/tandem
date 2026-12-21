@@ -8,6 +8,11 @@
 !macro NSIS_HOOK_PREUNINSTALL
   nsExec::Exec 'taskkill /F /IM tandem-open.exe'
   Pop $0
+  ; Take Tandem's `claude` (src/shim.rs) off PATH while tandem.exe is still here. Updates keep it.
+  ${If} $UpdateMode <> 1
+    nsExec::Exec '"$INSTDIR\tandem.exe" claude-shim --off'
+    Pop $0
+  ${EndIf}
 !macroend
 
 ; Uninstalling Tandem takes back its offer to open apps' links (see src/links.rs). Windows then

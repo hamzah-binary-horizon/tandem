@@ -21,7 +21,7 @@ try {
     cargo build --release -p tandem --bins
     if ($LASTEXITCODE) { throw 'cargo build failed' }
     New-Item -ItemType Directory -Force -Path tray\binaries | Out-Null
-    foreach ($b in 'tandem', 'tandem-open') {
+    foreach ($b in 'tandem', 'tandem-open', 'tandem-claude') {
         Copy-Item "target\release\$b.exe" "tray\binaries\$b-$triple.exe" -Force
     }
 

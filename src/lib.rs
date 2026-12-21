@@ -16,6 +16,7 @@ pub mod links;
 pub mod paths;
 pub mod procs;
 pub mod recycle;
+pub mod shim;
 pub mod shortcut;
 pub mod signin;
 pub mod taskbar;
