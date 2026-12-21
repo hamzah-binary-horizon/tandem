@@ -245,6 +245,34 @@ pub fn status() -> Result<String> {
     })
 }
 
+/// For `tandem doctor`: is the shim first on this user's PATH? None when the shim isn't installed
+/// (it is off, or Tandem is in test mode), so there is nothing to check.
+pub fn path_check() -> Option<(bool, String)> {
+    let d = dir().ok()?;
+    if !d.join(EXE).is_file() {
+        return None;
+    }
+    let (path, _) = read_user_path().ok()?;
+    let first = path
+        .split(';')
+        .next()
+        .is_some_and(|e| same_entry(e, &d.to_string_lossy()));
+    Some(if first {
+        (
+            true,
+            "The claude command follows the Claude window you used last".to_string(),
+        )
+    } else {
+        (
+            false,
+            format!(
+                "The claude shim is installed, but {} isn't first on your PATH (start Tandem again, or run `tandem claude-shim`)",
+                d.display()
+            ),
+        )
+    })
+}
+
 /// A line in `shim.log` (in Tandem's folder), for what went wrong while setting the shim up.
 pub fn note(line: &str) {
     use std::io::Write;

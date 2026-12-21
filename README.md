@@ -47,6 +47,7 @@ Removing an account moves its folder to the Recycle Bin, so you can change your 
 - **Signing in:** when a browser sign-in hands back to the app (Claude's "Open Claude" link), the link goes to the app's default window. Tandem catches that hand-off and passes the link to the window that is signing in. It only does this for sign-in links (Claude: `claude://login/…`, and single sign-on).
 - **Links open in the window you're using:** sign-ins and connectors you finish in the browser come back as a link (Claude's "Open Claude", `claude://…`), and Windows gives those to the app's default window. Choose Tandem for these links once (**Settings → General → Links**, then pick Tandem in Windows' Default apps) and Tandem hands each one to the window you were last using, account or default. Nothing has to be running for this. Uninstalling Tandem gives the links back to the app.
 - **Updates don't lose your accounts:** when Claude updates itself it closes every window and starts only the default one again. While an account is open, a small hidden helper (`tandem-open --keep`) watches, and reopens the windows the update closed. Windows you close yourself stay closed, and the helper ends once no account is open. It notes what it reopened in `%LOCALAPPDATA%\Tandem\keeper.log`.
+- **`claude` follows the window you used last:** apps set up Claude Code by running `claude mcp add` and `claude mcp login`, and those write to one Claude Code folder (`CLAUDE_CONFIG_DIR`), the default account's unless it is set. Tandem puts a small `claude.exe` first on your user PATH (`%LOCALAPPDATA%\Tandem\bin`). It sets `CLAUDE_CONFIG_DIR` to the Claude Code folder of the Claude window you used last, then runs the real Claude Code. A `CLAUDE_CONFIG_DIR` that is already set is kept. With the default window, or no Claude window, nothing is set. The tray app installs it at each start. Apps that were already running see the new PATH only after a restart. Turn it off with `tandem claude-shim --off`; uninstalling Tandem takes it off too. `tandem claude-shim --status` shows where it stands, and `tandem doctor` checks that it is first on PATH.
 - **Each app's default window is left alone.** Tandem only reads its folder (with Claude, to show which email is signed in).
 - **Where things live:** accounts in `%LOCALAPPDATA%\Tandem\profiles\<app>`, settings in `%LOCALAPPDATA%\Tandem\tandem.toml`.
 
@@ -60,6 +61,7 @@ tandem add [name] [--app]   new account (Claude names it after its organisation 
 tandem open <name|main>     open or bring to front ("main" is Claude's default window, "<app>:main" another app's)
 tandem remove <name>        to the Recycle Bin
 tandem links [--off]        open links in the window you're using (or stop)
+tandem claude-shim [--off|--status]   make `claude` follow the window you used last (or stop, or show)
 tandem doctor               health checks
 ```
 
