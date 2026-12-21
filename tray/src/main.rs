@@ -9,7 +9,7 @@ use tandem::apps::{self, App, Install};
 use tandem::config::{self, Config, Profile};
 use tandem::identity::{self, Identity};
 use tandem::signin::{self, Outcome, Progress, SignIn};
-use tandem::{accounts, keeper, launch, links, paths, taskbar};
+use tandem::{accounts, keeper, launch, links, paths, shim, taskbar};
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::{Effect, EffectsBuilder};
@@ -985,6 +985,10 @@ fn main() {
                 accounts::repair_shortcuts();
                 // Keep Windows' offer of Tandem for apps' links pointing at this copy.
                 let _ = accounts::offer_link_handling();
+                // `claude` (as apps run it) follows the Claude window you used last (src/shim.rs).
+                if let Err(e) = shim::install() {
+                    shim::note(&format!("{e:#}"));
+                }
                 if let Ok((cfg, _)) = accounts::load() {
                     for p in &cfg.profiles {
                         if apps::of(p).is_ok_and(|a| launch::find(a, Some(p)).is_none()) {

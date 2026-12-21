@@ -9,7 +9,7 @@ use crate::apps::{self, App};
 use crate::config::{self, AppSettings, Config, MARKER, OWN_COLOR, Profile};
 use crate::identity::Identity;
 use crate::signin::{self, SignIn};
-use crate::{icon, launch, links, paths, procs, recycle, shortcut, taskbar};
+use crate::{icon, launch, links, paths, procs, recycle, shim, shortcut, taskbar};
 use anyhow::{Context, Result, anyhow, bail};
 use std::path::{Path, PathBuf};
 
@@ -896,6 +896,9 @@ pub fn checks() -> Vec<Check> {
                 format!("{name} links from your browser open in {name}'s default window (Settings → General → Links)")
             },
         );
+    }
+    if let Some((ok, text)) = shim::path_check() {
+        add(ok, text);
     }
     let cfg = match cfg {
         Ok(c) => c,
