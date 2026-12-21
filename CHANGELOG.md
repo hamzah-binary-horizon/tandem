@@ -4,7 +4,7 @@ All notable changes to Tandem. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-20
+## [0.5.0] - 2026-12-21
 
 ### Added
 - **`claude` follows the Claude window you used last.** Apps set Claude Code up by running `claude mcp add` and `claude mcp login`, and those went to the default account's folder. Tandem now puts a small `claude.exe` first on your user PATH (`%LOCALAPPDATA%\Tandem\bin`). It sets `CLAUDE_CONFIG_DIR` to the Claude Code folder of the Claude window you used last, then runs the real Claude Code. A `CLAUDE_CONFIG_DIR` that is already set is kept, and with the default window (or no Claude window) nothing changes. The tray app turns it on at each start; `tandem claude-shim --off` and uninstalling take it off. Apps already running see it after a restart.
